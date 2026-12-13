@@ -2,7 +2,16 @@
 
 # Auto Move File
 
-**English** | [中文](README_zh-CN.md)
+English | [简体中文](README_zh-CN.md) | [日本語](README_ja.md)
+
+## About this fork
+
+This is an independent development fork of [Auto Move File by 极拓工坊](https://github.com/Lsywk25/auto-move-file), based on [3.2.2](https://github.com/Lsywk25/auto-move-file/commit/e894529ad390dc24cc57e1bbae3e278fe745adfd). The original author's work and [MIT license](LICENSE) are retained. The changes below are maintained here.
+
+- Settings, commands, dialogs and notices follow Obsidian's language. Chinese, English and Japanese are supported. Other languages use English. Rules and paths keep their original values.
+- Automatic checks share a listener and wait for current properties. No startup scan runs. Simple ordered, exact property moves also handle new notes after startup. More complex rules keep their edit and rename triggers.
+- Manual commands show proposed destinations before writing. Only confirmed, still-valid actions can run. Existing destinations and duplicate targets are skipped. Review folder moves individually from the active note. Automatic actions remain independent.
+- Run `npm ci`, `npm test` and `npm run build` with Node.js 24. Tests use simulated notes. The runtime has no new dependencies.
 
 **Website**: [https://gitapp.net](https://gitapp.net)
 
@@ -27,19 +36,9 @@ An Obsidian plugin that automatically moves or copies files to specified directo
 
 ## 📦 Installation
 
-### Method 1: Manual Installation
+Use a test vault first. Back up the existing plugin folder. Both versions use `auto-move-file` and share the same settings. An update from the original plugin may replace these changes.
 
-1. Download the files from the repository
-2. Extract to your Obsidian vault's `.obsidian/plugins/` directory
-3. Restart Obsidian
-4. Go to **Settings** → **Community Plugins**
-5. Find **Auto Move File** and enable the plugin
-
-### Method 2: Install from GitHub
-
-1. Download `main.js`, `manifest.json`, and `styles.css`
-2. Place files in `.obsidian/plugins/auto-move-file/` directory
-3. Restart Obsidian and enable the plugin
+Copy only `main.js`, `manifest.json` and `styles.css` from one revision to `.obsidian/plugins/auto-move-file/`. Keep your own `data.json`. Reload the plugin and review the rules. To revert, restore the previous three files and reload the plugin. This does not undo completed file operations.
 
 ## 🎯 Usage
 
@@ -199,8 +198,10 @@ tags: [published]
 
 ## 🔧 Quick Commands
 
-- **Check and Move Current File**: Check if currently open file meets move conditions
-- **Check and Move All Files**: Check all matching files and batch move them
+- **Preview actions for the active note** shows what would happen to the open note.
+- **Preview actions for notes in scope** checks Markdown notes in the manual scan folder. Watch filters still apply.
+
+File name rules are triggered on rename only. A folder move includes every item inside that folder. Cancel closes the preview without applying it. Check the outcome after applying because sync or edits can invalidate a proposal.
 
 ## ❓ FAQ
 
@@ -220,7 +221,7 @@ tags: [published]
 
 ### Q: How to only trigger manually without auto-archiving?
 
-**A:** Turn off the "Real-Time Monitoring" switch. When disabled, file modifications won't auto-trigger; you can only trigger via the "Check All Files" button.
+Turn off Automatic processing. Use either preview command, then confirm the displayed actions.
 
 ### Q: How to debug the plugin?
 
