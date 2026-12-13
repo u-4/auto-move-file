@@ -488,6 +488,176 @@ class FolderSuggestModal extends FuzzySuggestModal {
   }
 }
 
+// One shared metadata listener. Never enumerate the vault during startup.
+function installMonitor(plugin, notify) {
+  const { vault, metadataCache, workspace } = plugin.app;
+  const waiting = new WeakMap(); // file -> whether this also includes a rename
+  const creating = new WeakSet();
+  const timers = new Map();
+  const running = new WeakMap();
+  let stopped = false;
+  const active = (file) => !stopped && file?.extension === 'md' && plugin.settings.realTimeMonitoring !== false;
+  const current = (file) => active(file) && vault.getAbstractFileByPath(file.path) === file;
+
+  // Obsidian 1.15.1: cached metadata can lag a write; a matching mtime and
+  // size can also mean the cache was already current, with no changed event.
+  // When stamps are unavailable, rely on the public changed event.
+  function freshness(file) {
+    const cached = metadataCache.fileCache?.[file.path];
+    const stat = file.stat;
+    if (!cached || !stat || typeof cached.mtime !== 'number' || typeof cached.size !== 'number') return null;
+    return cached.mtime === stat.mtime && cached.size === stat.size;
+  }
+
+  // Only use the short path for exact, ordered property rules. If the user
+  // changes to other options, delegate the whole decision to the original.
+  function supported(s) {
+    return !s.watchFolder && !s.keywords && s.priorityMode === 'rule' && Array.isArray(s.rules) &&
+      s.rules.every(r => !r.enabled || (r.watchMode === 'property' && r.matchMode === 'exact' &&
+        !r.archiveFolder && !r.copyMode && !r.blockingValue && typeof r.triggerValue === 'string' &&
+        typeof r.watchProperty === 'string' && typeof r.targetFolder === 'string' && r.targetFolder.length > 0));
+  }
+
+  function destination(settings, fields) {
+    if (!fields) return null;
+    for (const rule of settings.rules) {
+      if (!rule.enabled) continue;
+      const value = fields[rule.watchProperty];
+      if (!value) continue;
+      if (Array.isArray(value) ? value.some(v => String(v) === rule.triggerValue) :
+        typeof value === 'string' && value === rule.triggerValue) return rule.targetFolder;
+    }
+    return null;
+  }
+
+  function cancel(file) {
+    const job = timers.get(file);
+    if (job) clearTimeout(job.timer);
+    timers.delete(file);
+    waiting.delete(file);
+    creating.delete(file);
+  }
+
+  async function check(file, renamed) {
+    if (!current(file)) return;
+    if (freshness(file) === false) {
+      waiting.set(file, renamed);
+      return;
+    }
+    const inProgress = running.get(file);
+    if (inProgress) {
+      inProgress.again = true;
+      inProgress.renamed ||= renamed;
+      return;
+    }
+    const state = { again: false, renamed: false };
+    running.set(file, state);
+    try {
+      const settings = plugin.settings;
+      if (!supported(settings)) {
+        await plugin.checkAndMoveFile(file, renamed, () =>
+          current(file) && !waiting.has(file) && !timers.has(file) && freshness(file) !== false);
+        return;
+      }
+      const cached = metadataCache.getFileCache(file);
+      if (!cached) {
+        waiting.set(file, renamed);
+        return;
+      }
+      const target = destination(settings, cached.frontmatter);
+      if (!target || file.parent?.path === target.replace(/^\/+|\/+$/g, '')) return;
+      state.target = target + '/' + file.name;
+      // Preserve the upstream link-aware move and conflict handling. If the
+      // folder had to be created, re-check the file and rule after the await.
+      await plugin.moveFile(file, target, () => current(file) && !waiting.has(file) && !timers.has(file) &&
+        freshness(file) !== false &&
+        supported(plugin.settings) && destination(plugin.settings, metadataCache.getFileCache(file)?.frontmatter) === target);
+    } catch (error) {
+      if (!stopped) notify(error);
+    } finally {
+      running.delete(file);
+      if (state.again && !waiting.has(file) && !timers.has(file)) void check(file, state.renamed);
+    }
+  }
+
+  // One pending delay per live note, preserving the first check time. A later
+  // change never acts on stale properties if indexing outlasts the timer.
+  function schedule(file, renamed) {
+    const pending = timers.get(file);
+    if (pending) {
+      pending.renamed ||= renamed;
+      if (!renamed) pending.indexed = false;
+      return;
+    }
+    const job = { renamed, indexed: renamed && !waiting.has(file), timer: null };
+    waiting.delete(file);
+    job.timer = setTimeout(() => {
+      if (timers.get(file) !== job) return;
+      timers.delete(file);
+      if (!current(file)) return;
+      if (!job.indexed && freshness(file) !== true) {
+        waiting.set(file, job.renamed);
+        return;
+      }
+      void check(file, job.renamed);
+    }, plugin.getDelayTimeInMs());
+    timers.set(file, job);
+  }
+
+  plugin.registerEvent(metadataCache.on('changed', (file) => {
+    const job = timers.get(file);
+    if (!job && !waiting.has(file)) return;
+    if (!active(file)) { cancel(file); return; }
+    if (freshness(file) === false) return;
+    if (job) job.indexed = true;
+    if (!waiting.has(file)) return;
+    const renamed = waiting.get(file);
+    waiting.delete(file);
+    creating.delete(file);
+    if (!job) void check(file, renamed);
+  }));
+  plugin.registerEvent(vault.on('modify', (file) => {
+    if (!active(file)) return;
+    if (creating.has(file)) return; // a creation checks the first valid metadata, even in the foreground
+    if (plugin.settings.rules?.some(r => r.enabled && r.watchMode === 'filename')) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      const renamed = timers.get(file)?.renamed || waiting.get(file) === true;
+      cancel(file);
+      if (freshness(file) === true) void check(file, renamed);
+      else waiting.set(file, renamed);
+    } else {
+      schedule(file, waiting.get(file) === true);
+    }
+  }));
+  plugin.registerEvent(vault.on('rename', (file) => {
+    // Do not treat the plugin's own completed move as a new request.
+    if (running.get(file)?.target === file.path || plugin.writes.get(file) === file.path) return;
+    if (!active(file)) { cancel(file); return; }
+    if (waiting.has(file)) { waiting.set(file, true); return; }
+    schedule(file, true);
+  }));
+  plugin.registerEvent(vault.on('delete', cancel));
+  workspace.onLayoutReady(() => {
+    if (stopped) return;
+    plugin.registerEvent(vault.on('create', (file) => {
+      // Avoid triggering a folder move or a second copy just by creating a file.
+      if (!active(file) || !supported(plugin.settings)) return;
+      cancel(file);
+      if (freshness(file) !== false && metadataCache.getFileCache(file)) void check(file, false);
+      else {
+        creating.add(file);
+        waiting.set(file, false);
+      }
+    }));
+  });
+  plugin.register(() => {
+    stopped = true;
+    for (const job of timers.values()) clearTimeout(job.timer);
+    timers.clear();
+  });
+  return { freshness, get pending() { return timers.size; }, get exact() { return supported(plugin.settings); } };
+}
+
 class AutoMovePublishedArticlesPlugin extends Plugin {
   constructor(app, manifest) {
     super(app, manifest);
@@ -499,23 +669,8 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     await this.loadSettings();
 
-    // 监听文件修改事件
-    this.registerEvent(
-      this.app.vault.on('modify', (file) => {
-        if (this.settings.realTimeMonitoring !== false) {
-          this.onFileModified(file);
-        }
-      })
-    );
-
-    // 监听文件重命名事件
-    this.registerEvent(
-      this.app.vault.on('rename', (file, oldPath) => {
-        if (this.settings.realTimeMonitoring !== false) {
-          this.onFileRenamed(file, oldPath);
-        }
-      })
-    );
+    this.writes = new WeakMap();
+    this.localMonitor = installMonitor(this, error => new Notice(t('moveError', error.message), 5000));
 
     // 添加命令
     this.addCommand({
@@ -553,48 +708,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
-  async onFileModified(file) {
-    debugLog('=== File modified event triggered ===');
-    debugLog('File modified:', file.path);
-
-    const hasFilenameRules = this.settings.rules && this.settings.rules.some(rule => 
-      rule.enabled && rule.watchMode === 'filename'
-    );
-    
-    if (hasFilenameRules) {
-      debugLog('  -> Has filename monitoring rules, skipping modify event');
-      return;
-    }
-
-    const delayMs = this.getDelayTimeInMs();
-    setTimeout(() => {
-      debugLog('=== Delay elapsed, checking file now ===');
-      const freshFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (freshFile) {
-        this.checkAndMoveFile(freshFile);
-      } else {
-        debugLog('  -> File no longer exists:', file.path);
-      }
-    }, delayMs);
-  }
-
-  async onFileRenamed(file, oldPath) {
-    debugLog('=== File renamed event triggered ===');
-    debugLog('File renamed:', oldPath, '->', file.path);
-
-    const delayMs = this.getDelayTimeInMs();
-    setTimeout(() => {
-      debugLog('=== Delay elapsed, checking renamed file now ===');
-      const freshFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (freshFile) {
-        this.checkAndMoveFile(freshFile, true);
-      } else {
-        debugLog('  -> File no longer exists:', file.path);
-      }
-    }, delayMs);
-  }
-
-  async checkAndMoveFile(file, isRenamed = false) {
+  async checkAndMoveFile(file, isRenamed = false, stillApplies) {
     debugLog('=== checkAndMoveFile called ===');
     debugLog('File path:', file.path);
     debugLog('File name:', file.name);
@@ -733,11 +847,11 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
       if (matchesTrigger && !hasBlocking) {
         if (rule.archiveFolder) {
-          await this.archiveFolder(file, rule.targetFolder, rule.sourceFolder);
+          await this.archiveFolder(file, rule.targetFolder, rule.sourceFolder, stillApplies);
         } else if (rule.copyMode) {
-          await this.copyFile(file, rule.targetFolder);
+          await this.copyFile(file, rule.targetFolder, stillApplies);
         } else {
-          await this.moveFile(file, rule.targetFolder);
+          await this.moveFile(file, rule.targetFolder, stillApplies);
         }
         return;
       }
@@ -746,7 +860,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     debugLog('  -> No rule matched');
   }
 
-  async archiveFolder(file, targetDir, sourceFolderPath) {
+  async archiveFolder(file, targetDir, sourceFolderPath, stillApplies) {
     debugLog('archiveFolder called:', file.path, '->', targetDir);
 
     if (!sourceFolderPath || sourceFolderPath.trim() === '') {
@@ -776,6 +890,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
     if (!targetFolder) {
       await this.app.vault.createFolder(targetDir);
+      if (stillApplies && !stillApplies()) return;
     }
 
     try {
@@ -786,10 +901,11 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
-  async copyFile(file, targetDir) {
+  async copyFile(file, targetDir, stillApplies) {
     const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
     if (!targetFolder) {
       await this.app.vault.createFolder(targetDir);
+      if (stillApplies && !stillApplies()) return;
     }
 
     const targetPath = `${targetDir}/${file.name}`;
@@ -802,6 +918,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     try {
       const content = await this.app.vault.read(file);
+      if (stillApplies && !stillApplies()) return;
       await this.app.vault.create(targetPath, content);
       new Notice(t('copied', file.name));
     } catch (error) {
@@ -809,10 +926,11 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
-  async moveFile(file, targetDir) {
+  async moveFile(file, targetDir, stillApplies) {
     const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
     if (!targetFolder) {
       await this.app.vault.createFolder(targetDir);
+      if (stillApplies && !stillApplies()) return;
     }
 
     const targetPath = `${targetDir}/${file.name}`;
@@ -824,10 +942,13 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
 
     try {
+      this.writes.set(file, targetPath);
       await this.app.fileManager.renameFile(file, targetPath);
       new Notice(t('moved', file.name));
     } catch (error) {
       new Notice(t('moveError', error.message), 5000);
+    } finally {
+      this.writes.delete(file);
     }
   }
 

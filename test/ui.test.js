@@ -113,6 +113,7 @@ class PluginMock {
   addCommand(cmd) { this.commands.push(cmd); return cmd; }
   addSettingTab(tab) { this.settingTabs.push(tab); return tab; }
   registerEvent() {}
+  register() {}
   async loadData() { return null; }
   async saveData() {}
 }
@@ -177,7 +178,7 @@ function resetTracking() { allSettings.length = 0; notices.length = 0; }
 // ---------- app mock ----------
 function makeApp(state) {
   return {
-    workspace: { getActiveFile: () => state.activeFile || null, on: () => () => {} },
+    workspace: { onLayoutReady: cb => cb(), getActiveFile: () => state.activeFile || null, on: () => () => {} },
     vault: {
       on: () => () => {},
       getRoot: () => ({ children: [] }),
@@ -185,7 +186,7 @@ function makeApp(state) {
       getAbstractFileByPath: () => null,
       createFolder: async (p) => { state.createdFolders.push(p); },
     },
-    metadataCache: { getFileCache: () => state.cache },
+    metadataCache: { on: () => () => {}, getFileCache: () => state.cache },
     fileManager: { renameFile: async (f, p) => { state.renamed.push([f.path, p]); } },
   };
 }

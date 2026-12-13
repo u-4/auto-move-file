@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.js",
-    "test": "node test/ui.test.js"
+    "test": "node test/ui.test.js && node --test test/monitor.test.cjs"
   },
   "devDependencies": {
     "jsdom": "^30.0.1"
