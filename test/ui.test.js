@@ -250,7 +250,7 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
   const manualBtns = findSetting('测试当前文件').controls[0].comp.text;
   const checkAllBtn = findSetting('检查所有文件').controls[0].comp.text;
   check('存在手动操作按钮（测试当前文件/检查所有）',
-    manualBtns === '应用规则' && checkAllBtn === '检查所有',
+    manualBtns === '预览' && checkAllBtn === '批量预览',
     manualBtns + '/' + checkAllBtn);
 
   // 触发事件处理器，确保 onChange 不抛错
@@ -327,6 +327,9 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
   };
   const mdFile = { path: 'notes/我的文章.md', name: '我的文章.md', extension: 'md', basename: '我的文章' };
 
+  const pluginFile = { path: 'notes/obsidian插件合集.md', name: 'obsidian插件合集.md', extension: 'md', basename: 'obsidian插件合集' };
+  app2.vault.getAbstractFileByPath = path => [mdFile, pluginFile].find(file => file.path === path) || null;
+
   // 用例1：模糊匹配属性 → 移动
   plugin2.settings = { ...baseSettings, rules: [{ id: 1, enabled: true, watchMode: 'property', watchProperty: 'status', triggerValue: '已发', blockingValue: '', targetFolder: '归档', matchMode: 'fuzzy', copyMode: false, archiveFolder: false }] };
   state2.cache = { frontmatter: { status: '已发布' } };
@@ -358,7 +361,6 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
   // 用例5：文件名模糊规则，仅在重命名事件触发
   state2.renamed.length = 0; notices.length = 0;
   plugin2.settings.rules = [{ id: 2, enabled: true, watchMode: 'filename', filenamePattern: '插件', targetFolder: '插件归档', matchMode: 'fuzzy', copyMode: false, archiveFolder: false }];
-  const pluginFile = { path: 'notes/obsidian插件合集.md', name: 'obsidian插件合集.md', extension: 'md', basename: 'obsidian插件合集' };
   await plugin2.checkAndMoveFile(pluginFile, false);
   check('文件名规则在修改事件(非重命名)不触发', state2.renamed.length === 0, state2.renamed);
   await plugin2.checkAndMoveFile(pluginFile, true);
@@ -421,6 +423,41 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
     editor.rule.targetFolder = 'unsaved';
     editor.close();
     check(lang + ' cancelling keeps stored values', JSON.stringify(localized.settings) === before);
+  }
+
+  section('Explicit confirmation');
+  for (const [lang, label, command] of [
+    ['ja', '1件を実行', '今のノートの移動先を確認'],
+    ['en', 'Apply 1 action', 'Preview actions for the active note'],
+    ['zh', '执行 1 项', '预览当前笔记的操作'],
+  ]) {
+    locale = lang;
+    const activeFile = { path: 'in/<b>.md', name: '<b>.md', extension: 'md' };
+    const state = { activeFile, renamed: [], createdFolders: [], cache: { frontmatter: { stage: 'ok' } } };
+    const app = makeApp(state);
+    app.vault.getAbstractFileByPath = path => path === activeFile.path ? activeFile : null;
+    app.vault.getMarkdownFiles = () => [activeFile];
+    const plugin = new mod(app, mockManifest);
+    await plugin.onload();
+    plugin.settings.rules = [{ enabled: true, watchMode: 'property', watchProperty: 'stage',
+      matchMode: 'exact', triggerValue: 'ok', targetFolder: 'done' }];
+    check(lang + ' localized command', plugin.commands[0].name === command);
+    plugin.commands[0].callback();
+    const preview = modalInstances.at(-1);
+    check(lang + ' preview is read-only and escapes note names', !state.createdFolders.length &&
+      !state.renamed.length && preview.contentEl.textContent.includes('done/<b>.md') &&
+      !preview.contentEl.querySelector('b') && preview.contentEl.querySelector('.mod-cta').textContent === label);
+    const oldButton = preview.contentEl.querySelector('.mod-cta');
+    preview.contentEl.querySelector('button').click();
+    await oldButton.onclick();
+    check(lang + ' no writes on cancel', !state.renamed.length && !state.createdFolders.length);
+    plugin.commands[1].callback();
+    const next = modalInstances.at(-1);
+    const button = next.contentEl.querySelector('.mod-cta');
+    check(lang + ' bulk needs confirmation', !state.createdFolders.length && !state.renamed.length);
+    await Promise.all([button.onclick(), button.onclick()]);
+    check(lang + ' one confirmed action, even on double tap', state.renamed.length === 1 &&
+      state.renamed[0][1] === 'done/<b>.md' && state.createdFolders.length === 1);
   }
 
   // ---------- 汇总 ----------

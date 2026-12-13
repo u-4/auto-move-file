@@ -9,6 +9,26 @@ function debugLog(...args) {
 // Keep the upstream single-file installation. Only labels are translated.
 // Each entry contains Simplified Chinese, English and Japanese, in that order.
 const messages = {
+  activeCommand: ["预览当前笔记的操作", "Preview actions for the active note", "今のノートの移動先を確認"],
+  allCommand: ["预览扫描范围内的操作", "Preview actions for notes in scope", "対象ノートの移動先をまとめて確認"],
+  activeHelp: ["先预览，确认后才会执行。", "Review the proposed action before applying it.", "移動先やコピー先を見てから実行できます。"],
+  allHelp: ["按扫描范围预览。文件夹移动需单独确认。", "Preview matching notes. Review folder moves individually.", "対象ノートを調べます。フォルダの移動は1件ずつ確認してください。"],
+  scanAll: ["批量预览", "Preview all", "まとめて確認"],
+  preview: ["预览", "Preview", "確認する"],
+  review: ["操作预览", "Review actions", "移動先とコピー先の確認"],
+  summary: ["已检查 {0} 个笔记，可执行 {1} 项，跳过 {2} 项。", "Checked {0} notes. Ready: {1}. Skipped: {2}.", "{0}件を確認しました。実行できる操作は{1}件、見送りは{2}件です。"],
+  unchanged: ["尚未执行。文件名规则仅在重命名时生效。", "No changes yet. File name rules run only on rename.", "まだ変更していません。ファイル名の規則は改名時にだけ適用します。"],
+  already: ["已在目标位置", "Already there", "すでに移動先にあります"],
+  duplicate: ["目标重名，跳过", "Destination conflict", "同じ名前になるため見送ります"],
+  singleFolder: ["请在当前笔记中单独预览文件夹移动", "Preview folder moves from the current note", "ノートを開いてフォルダ移動を個別に確認してください"],
+  folderWarning: ["此操作将移动文件夹内的所有内容。", "This moves the entire folder and all its contents.", "フォルダ内のすべてのファイルが移動します。"],
+  invalid: ["路径无效", "Invalid path", "この場所は指定できません"],
+  indexing: ["正在更新属性，请稍后重试", "Properties are updating. Try again shortly.", "プロパティの更新後にもう一度お試しください"],
+  previous: ["上一页", "Previous", "前へ"],
+  next: ["下一页", "Next", "次へ"],
+  confirmOne: ["执行 1 项", "Apply 1 action", "1件を実行"],
+  confirm: ["执行 {0} 项", "Apply {0} actions", "{0}件を実行"],
+  result: ["完成 {0} 项，跳过 {1} 项，失败 {2} 项。", "Completed: {0}. Skipped: {1}. Failed: {2}.", "{0}件を実行し、{1}件を見送りました。失敗は{2}件です。"],
   editRule: ["编辑规则", "Edit rule", "規則を編集"],
   newRule: ["添加规则", "Add rule", "規則を追加"],
   watchMode: ["监控模式", "Match against", "判定の対象"],
@@ -44,9 +64,7 @@ const messages = {
   copyHelp: ["勾选时复制文件到目标文件夹（保留原文件），不勾选时移动文件到目标文件夹", "Keep the original note. Turn off to move it instead.", "元のノートを残します。オフにすると移動します。"],
   cancel: ["取消", "Cancel", "キャンセル"],
   save: ["保存", "Save", "保存"],
-  activeCommand: ["检查并移动当前文章", "Apply rules to the active note", "今のノートに規則を適用"],
   noActive: ["没有活动的文件", "Open a note first.", "ノートが開かれていません。"],
-  allCommand: ["检查并移动所有文章", "Apply rules to all notes in scope", "対象ノートすべてに規則を適用"],
   root: ["文件在根目录中，无法归档文件夹", "The vault root cannot be moved.", "保管庫の最上位フォルダは移動できません。"],
   general: ["全局配置", "General", "全体の設定"],
   watch: ["监控文件夹", "Watched folder", "対象フォルダ"],
@@ -90,10 +108,7 @@ const messages = {
   enableSelected: ["▶️ 启用选中", "Enable selected", "選択分を有効化"],
   manual: ["手动操作", "Manual actions", "手動操作"],
   current: ["测试当前文件", "Current note", "今のノート"],
-  activeHelp: ["检查当前活动文件是否符合移动条件", "Apply the first matching rule to the current note.", "今のノートに最初に一致する規則を適用します。"],
   all: ["检查所有文件", "All notes in scope", "対象ノートすべて"],
-  allHelp: ["检查所有符合条件的文件", "Apply rules to all matching notes.", "条件に合うすべてのノートに規則を適用します。"],
-  scanAll: ["检查所有", "Apply rules to all", "一括で規則を適用"],
   author: ["作者", "Original author", "原作者"],
   selectDelete: ["请先选择要删除的规则", "Select rules to delete.", "削除する規則を選んでください。"],
   deleted: ["已删除选中的规则", "Selected rules deleted.", "選んだ規則を削除しました。"],
@@ -101,7 +116,6 @@ const messages = {
   reordered: ["规则顺序已更新", "Rule order updated.", "規則の順番を変更しました。"],
   nameMatch: ["模糊匹配不区分大小写，支持正则表达式。精确匹配不含扩展名。", "Patterns include the extension and support regular expressions. Exact matches omit the extension.", "部分一致は拡張子を含み、正規表現も使えます。完全一致は拡張子を除いて判定します。"],
   valueMatch: ["模糊匹配不区分大小写，支持正则表达式。精确匹配区分大小写。", "Patterns ignore case and support regular expressions. Exact matches are case sensitive.", "部分一致は大文字と小文字を区別せず、正規表現も使えます。完全一致は大文字と小文字を区別します。"],
-  missing: ["找不到源文件夹「{0}」", "Source folder “{0}” not found.", "移動元の「{0}」が見つかりません。"],
   exists: ["目标位置已有「{0}」", "“{0}” already exists at the destination.", "同じ名前の「{0}」がすでにあります。"],
   archived: ["已移动文件夹「{0}」", "Moved folder “{0}”.", "フォルダ「{0}」を移動しました。"],
   folderError: ["文件夹移动失败。{0}", "Could not move folder. {0}", "フォルダを移動できませんでした。{0}"],
@@ -109,8 +123,6 @@ const messages = {
   copyError: ["复制失败。{0}", "Could not copy the note. {0}", "コピーできませんでした。{0}"],
   moved: ["已移动「{0}」", "Moved “{0}”.", "「{0}」を移動しました。"],
   moveError: ["移动失败。{0}", "Could not move the note. {0}", "移動できませんでした。{0}"],
-  scanInfo: ["扫描范围为「{0}」。", " Scanned “{0}”.", "「{0}」を調べました。"],
-  scanned: ["已检查{0}个文件，移动了{1}个文件。{2}", "Checked {0} notes and moved {1}. {2}", "{0}件を確認し、{1}件を移動しました。{2}"],
   title: ["自动移动文件插件设置 v{0}", "Auto Move File v{0}", "Auto Move File v{0}"],
   order: ["优先级为{0}。", "Priority set to {0}.", "優先順を「{0}」にしました。"],
   selected: ["已选中 {0} 个规则", "Selected rules: {0}", "選択中の規則は{0}件です。"],
@@ -121,7 +133,6 @@ const messages = {
   remove: ["删除规则", "Delete rule", "規則を削除"],
   select: ["选择规则 {0}", "Select rule {0}", "規則{0}を選択"],
   inactive: ["未启用", "Disabled", "無効"],
-  apply: ["应用规则", "Apply rules", "規則を適用"],
   formatted: ["{0}（{1}）", "{0} · {1}", "{0}・{1}"],
 };
 
@@ -655,7 +666,78 @@ function installMonitor(plugin, notify) {
     for (const job of timers.values()) clearTimeout(job.timer);
     timers.clear();
   });
-  return { freshness, get pending() { return timers.size; }, get exact() { return supported(plugin.settings); } };
+  return { freshness, pendingFor: file => waiting.has(file) || timers.has(file) || running.has(file),
+    get pending() { return timers.size; }, get exact() { return supported(plugin.settings); } };
+}
+
+function folderPath(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const path = normalizePath(value).replace(/^\/+|\/+$/g, '');
+  if (!path) return '/';
+  if (path.split('/').some(part => !part || part === '.' || part === '..' || /[\0:\r\n]/.test(part))) return null;
+  return path;
+}
+
+function destinationKey(path) {
+  return path.normalize('NFC').toLowerCase();
+}
+
+class PreviewModal extends Modal {
+  constructor(plugin, plan) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.plan = plan;
+    this.page = 0;
+  }
+
+  onOpen() {
+    const { contentEl: el, plan } = this;
+    el.empty();
+    el.addClass('amf-preview');
+    el.createEl('h2', { text: t('review') });
+    el.createEl('p', { text: t('summary', plan.checked, plan.ready, plan.rows.length - plan.ready) });
+    el.createEl('p', { text: t('unchanged') });
+    const size = 50;
+    const pages = Math.ceil(plan.rows.length / size);
+    const list = el.createDiv({ cls: 'amf-list' });
+    const offset = this.page * size;
+    for (const row of plan.rows.slice(offset, offset + size)) {
+      const entry = list.createDiv();
+      entry.createEl('strong', { text: t(row.kind) });
+      entry.createDiv({ text: row.from });
+      if (row.to) entry.createDiv({ text: '→ ' + row.to });
+      if (row.reason) entry.createDiv({ cls: 'amf-skip', text: t(row.reason) });
+      else if (row.kind === 'folder') entry.createDiv({ cls: 'amf-warning', text: t('folderWarning') });
+    }
+    if (pages > 1) {
+      const nav = el.createDiv({ cls: 'amf-actions' });
+      const prev = nav.createEl('button', { text: t('previous') });
+      prev.disabled = this.page === 0;
+      prev.onclick = () => { this.page--; this.onOpen(); };
+      nav.createSpan({ text: (this.page + 1) + ' / ' + pages });
+      const next = nav.createEl('button', { text: t('next') });
+      next.disabled = this.page + 1 === pages;
+      next.onclick = () => { this.page++; this.onOpen(); };
+    }
+    const actions = el.createDiv({ cls: 'amf-actions' });
+    const cancel = actions.createEl('button', { text: t('cancel') });
+    cancel.onclick = () => this.close();
+    if (plan.ready) {
+      const confirm = actions.createEl('button', { cls: 'mod-cta', text: t(plan.ready === 1 ? 'confirmOne' : 'confirm', plan.ready) });
+      confirm.onclick = () => {
+        if (this.closed) return;
+        confirm.disabled = true;
+        this.close();
+        return this.plugin.applyPlan(plan);
+      };
+    }
+    cancel.focus();
+  }
+
+  onClose() {
+    this.closed = true;
+    this.contentEl.empty();
+  }
 }
 
 class AutoMovePublishedArticlesPlugin extends Plugin {
@@ -670,20 +752,15 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     await this.loadSettings();
 
     this.writes = new WeakMap();
+    this.targets = new Set();
+    this.stopped = false;
     this.localMonitor = installMonitor(this, error => new Notice(t('moveError', error.message), 5000));
 
     // 添加命令
     this.addCommand({
       id: 'check-active-file',
       name: t('activeCommand'),
-      callback: () => {
-        const activeFile = this.app.workspace.getActiveFile();
-        if (activeFile) {
-          this.checkAndMoveFile(activeFile);
-        } else {
-          new Notice(t('noActive'));
-        }
-      },
+      callback: () => this.previewActive(),
     });
 
     this.addCommand({
@@ -708,7 +785,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
-  async checkAndMoveFile(file, isRenamed = false, stillApplies) {
+  matchRule(file, isRenamed = false) {
     debugLog('=== checkAndMoveFile called ===');
     debugLog('File path:', file.path);
     debugLog('File name:', file.name);
@@ -845,160 +922,162 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
         }
       }
 
-      if (matchesTrigger && !hasBlocking) {
-        if (rule.archiveFolder) {
-          await this.archiveFolder(file, rule.targetFolder, rule.sourceFolder, stillApplies);
-        } else if (rule.copyMode) {
-          await this.copyFile(file, rule.targetFolder, stillApplies);
-        } else {
-          await this.moveFile(file, rule.targetFolder, stillApplies);
-        }
-        return;
-      }
-    }
-
-    debugLog('  -> No rule matched');
-  }
-
-  async archiveFolder(file, targetDir, sourceFolderPath, stillApplies) {
-    debugLog('archiveFolder called:', file.path, '->', targetDir);
-
-    if (!sourceFolderPath || sourceFolderPath.trim() === '') {
-      const fileParent = file.parent;
-      if (!fileParent) {
-        new Notice(t('root'));
-        return;
-      }
-      sourceFolderPath = fileParent.path;
-    }
-
-    const sourceFolder = this.app.vault.getAbstractFileByPath(sourceFolderPath);
-    if (!sourceFolder || sourceFolder.children === undefined) {
-      new Notice(t('missing', sourceFolderPath));
-      return;
-    }
-
-    const sourceFolderName = sourceFolder.name;
-    const targetPath = `${targetDir}/${sourceFolderName}`;
-
-    const existingFolder = this.app.vault.getAbstractFileByPath(targetPath);
-    if (existingFolder) {
-      new Notice(t('exists', sourceFolderName));
-      return;
-    }
-
-    const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
-    if (!targetFolder) {
-      await this.app.vault.createFolder(targetDir);
-      if (stillApplies && !stillApplies()) return;
-    }
-
-    try {
-      await this.app.fileManager.renameFile(sourceFolder, targetPath);
-      new Notice(t('archived', sourceFolderName));
-    } catch (error) {
-      new Notice(t('folderError', error.message), 5000);
+      if (matchesTrigger && !hasBlocking) return rule;
     }
   }
 
-  async copyFile(file, targetDir, stillApplies) {
-    const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
-    if (!targetFolder) {
-      await this.app.vault.createFolder(targetDir);
-      if (stillApplies && !stillApplies()) return;
+  describe(file, rule) {
+    const vault = this.app.vault;
+    const kind = rule.archiveFolder ? 'folder' : rule.copyMode ? 'copy' : 'move';
+    const row = { file, kind, path: file.path, from: file.path, source: file,
+      mtime: file.stat?.mtime, size: file.stat?.size, dir: folderPath(rule.targetFolder) };
+    const skip = reason => ({ ...row, reason });
+    if (kind === 'folder') {
+      row.from = rule.sourceFolder?.trim() ? folderPath(rule.sourceFolder) : file.parent?.path;
+      if (!row.from || row.from === '/') return skip('root');
+      row.source = vault.getAbstractFileByPath(row.from);
+      if (!Array.isArray(row.source?.children)) return skip('invalid');
     }
-
-    const targetPath = `${targetDir}/${file.name}`;
-
-    const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
-    if (existingFile) {
-      new Notice(t('exists', file.name));
-      return;
-    }
-
-    try {
-      const content = await this.app.vault.read(file);
-      if (stillApplies && !stillApplies()) return;
-      await this.app.vault.create(targetPath, content);
-      new Notice(t('copied', file.name));
-    } catch (error) {
-      new Notice(t('copyError', error.message), 5000);
-    }
+    if (!row.dir) return skip('invalid');
+    row.to = (row.dir === '/' ? '' : row.dir + '/') + row.source.name;
+    if (row.from === row.to) return skip('already');
+    if (kind === 'folder' && isPathInFolderPath(destinationKey(row.dir), destinationKey(row.from))) return skip('invalid');
+    if (vault.getAbstractFileByPath(row.to)) return skip('duplicate');
+    const parent = vault.getAbstractFileByPath(row.dir);
+    if (parent && !Array.isArray(parent.children)) return skip('invalid');
+    return row;
   }
 
-  async moveFile(file, targetDir, stillApplies) {
-    const targetFolder = this.app.vault.getAbstractFileByPath(targetDir);
-    if (!targetFolder) {
-      await this.app.vault.createFolder(targetDir);
-      if (stillApplies && !stillApplies()) return;
-    }
-
-    const targetPath = `${targetDir}/${file.name}`;
-
-    const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
-    if (existingFile) {
-      new Notice(t('exists', file.name));
-      return;
-    }
-
-    try {
-      this.writes.set(file, targetPath);
-      await this.app.fileManager.renameFile(file, targetPath);
-      new Notice(t('moved', file.name));
-    } catch (error) {
-      new Notice(t('moveError', error.message), 5000);
-    } finally {
-      this.writes.delete(file);
-    }
-  }
-
-  async checkAllFiles() {
-    const files = this.app.vault.getMarkdownFiles();
-    let checkedCount = 0;
-    let movedCount = 0;
-
-    const scanFolder = this.settings.scanFolder || '';
-    
+  // Commands only build a snapshot. Keep filename rules exclusive to renames.
+  planActions(files, bulk) {
+    const plan = { checked: 0, ready: 0, rows: [], settings: JSON.stringify(this.settings) };
+    const targets = new Map();
     for (const file of files) {
-      if (scanFolder && !isPathInFolderPath(file.path, scanFolder)) {
+      if (file.extension !== 'md' || (bulk && !isPathInFolderPath(file.path, this.settings.scanFolder))) continue;
+      plan.checked++;
+      if (this.localMonitor.freshness(file) === false || !this.app.metadataCache.getFileCache(file)) {
+        plan.rows.push({ path: file.path, from: file.path, kind: 'current', reason: 'indexing' });
         continue;
       }
-
-      const inFolder = isPathInFolderPath(file.path, this.settings.watchFolder);
-      let matchesKeywords = true;
-
-      if (this.settings.keywords) {
-        const keywords = this.settings.keywords.split(',').map(k => k.trim()).filter(k => k);
-        matchesKeywords = keywords.some(keyword => file.name.includes(keyword));
+      const rule = this.matchRule(file);
+      if (!rule) continue;
+      const row = this.describe(file, rule);
+      if (!row.reason && bulk && row.kind === 'folder') row.reason = 'singleFolder';
+      if (!row.reason) {
+        const key = destinationKey(row.to);
+        const other = targets.get(key);
+        if (other) row.reason = other.reason = 'duplicate';
+        else targets.set(key, row);
       }
+      plan.rows.push(row);
+    }
+    plan.ready = plan.rows.filter(row => !row.reason).length;
+    return plan;
+  }
 
-      const hasFolderSetting = this.settings.watchFolder && this.settings.watchFolder.trim() !== '';
-      const hasKeywordsSetting = this.settings.keywords && this.settings.keywords.trim() !== '';
+  previewActive() {
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== 'md') return new Notice(t('noActive'));
+    new PreviewModal(this, this.planActions([file], false)).open();
+  }
 
-      let shouldMonitor = false;
+  checkAllFiles() {
+    const plan = this.planActions(this.app.vault.getMarkdownFiles(), true);
+    new PreviewModal(this, plan).open();
+  }
 
-      if (hasFolderSetting && hasKeywordsSetting) {
-        shouldMonitor = inFolder && matchesKeywords;
-      } else if (hasFolderSetting) {
-        shouldMonitor = inFolder;
-      } else if (hasKeywordsSetting) {
-        shouldMonitor = matchesKeywords;
-      } else {
-        shouldMonitor = true;
-      }
-
-      if (shouldMonitor) {
-        checkedCount++;
-        const beforePath = file.path;
-        await this.checkAndMoveFile(file);
-        if (this.app.vault.getAbstractFileByPath(beforePath) === null) {
-          movedCount++;
+  async applyPlan(plan) {
+    if (plan.used || this.stopped || this.applying) return;
+    plan.used = true;
+    this.applying = true;
+    let done = 0, failed = 0;
+    try {
+      for (const row of plan.rows) {
+        if (this.stopped || JSON.stringify(this.settings) !== plan.settings) break;
+        if (row.reason) continue;
+        try {
+          const valid = () => !this.stopped && JSON.stringify(this.settings) === plan.settings &&
+            !this.localMonitor.pendingFor(row.file) && this.localMonitor.freshness(row.file) !== false &&
+            this.sameAction(row, false);
+          if (valid() && await this.perform(row, valid)) done++;
+        } catch (error) {
+          failed++;
+          debugLog(error);
         }
       }
+      if (!this.stopped) new Notice(t('result', done, plan.rows.length - done - failed, failed));
+    } finally {
+      this.applying = false;
     }
+  }
 
-    const scanInfo = scanFolder ? t('scanInfo', scanFolder) : '';
-    new Notice(t('scanned', checkedCount, movedCount, scanInfo));
+  sameAction(row, renamed) {
+    const { file, path, mtime, size } = row;
+    if (file.path !== path || this.app.vault.getAbstractFileByPath(path) !== file ||
+        mtime !== file.stat?.mtime || size !== file.stat?.size) return false;
+    const rule = this.matchRule(file, renamed);
+    if (!rule) return false;
+    const next = this.describe(file, rule);
+    return !next.reason && row.source === next.source && row.from === next.from &&
+      row.kind === next.kind && row.to === next.to;
+  }
+
+  async checkAndMoveFile(file, renamed = false, current = () => true) {
+    const rule = this.matchRule(file, renamed);
+    if (!rule) return;
+    const row = this.describe(file, rule);
+    return this.runAutomatic(row, () => current() && this.sameAction(row, renamed));
+  }
+
+  // The exact-property monitor already selected a destination.
+  async moveFile(file, targetFolder, current) {
+    const row = this.describe(file, { targetFolder });
+    return this.runAutomatic(row, () => current() && row.path === file.path);
+  }
+
+  async runAutomatic(row, current) {
+    if (row.reason) {
+      if (row.reason === 'duplicate') new Notice(t('exists', row.source.name));
+      else if (row.reason !== 'already') new Notice(t(row.reason));
+      return;
+    }
+    try {
+      if (await this.perform(row, current)) {
+        const key = row.kind === 'folder' ? 'archived' : row.kind === 'copy' ? 'copied' : 'moved';
+        new Notice(t(key, row.source.name));
+      }
+    } catch (error) {
+      new Notice(t(row.kind + 'Error', error.message), 5000);
+    }
+  }
+
+  // All writes, including the automatic ones, take this path. Revalidate
+  // after every await before committing a copy or a link-aware move.
+  async perform(row, current) {
+    const { source, dir, to, kind } = row;
+    const { vault, fileManager } = this.app;
+    const key = destinationKey(to);
+    if (this.writes.has(source) || this.targets.has(key)) return false;
+    this.writes.set(source, to);
+    this.targets.add(key);
+    try {
+      if (dir !== '/' && !vault.getAbstractFileByPath(dir)) {
+        await vault.createFolder(dir);
+        if (!current()) return false;
+      }
+      if (kind === 'copy') {
+        const contents = await vault.read(source);
+        if (!current() || vault.getAbstractFileByPath(to)) return false;
+        await vault.create(to, contents);
+      } else {
+        if (vault.getAbstractFileByPath(to)) return false;
+        await fileManager.renameFile(source, to);
+      }
+      return true;
+    } finally {
+      this.writes.delete(source);
+      this.targets.delete(key);
+    }
   }
 
   async loadSettings() {
@@ -1013,6 +1092,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
   }
 
   onunload() {
+    this.stopped = true;
     debugLog('Auto Move File plugin unloaded');
   }
 }
@@ -1373,15 +1453,8 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
       .setDesc(t('activeHelp'))
       .addButton(button => {
         button
-          .setButtonText(t('apply'))
-          .onClick(() => {
-            const activeFile = this.app.workspace.getActiveFile();
-            if (activeFile) {
-              this.plugin.checkAndMoveFile(activeFile);
-            } else {
-              new Notice(t('noActive'));
-            }
-          });
+          .setButtonText(t('preview'))
+          .onClick(() => this.plugin.previewActive());
       });
 
     new Setting(containerEl)

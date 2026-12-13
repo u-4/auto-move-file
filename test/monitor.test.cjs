@@ -177,7 +177,7 @@ test("a change arriving while another move runs is reconsidered once with the la
   assert.equal(calls, 2);
 });
 
-test("the fast path declines other rule types and keeps the manual command", async () => {
+test("the fast path declines other rule types and still supports a manual preview", async () => {
   const settings = fixtureSettings();
   settings.rules[0].matchMode = "fuzzy";
   const s = await fixture(source, settings);
@@ -190,9 +190,9 @@ test("the fast path declines other rule types and keeps the manual command", asy
   await s.tick(2000);
   assert.equal(f.path, "dest0/x.md");
   const manual = s.add("y.md", green);
-  s.app.workspace.getActiveFile = () => manual;
-  s.commands[0].callback();
-  assert.equal(manual.path, "dest5/y.md");
+  const plan = s.plugin.planActions([manual], false);
+  assert.equal(plan.rows[0].to, "dest5/y.md");
+  assert.equal(manual.path, "inbox/y.md");
 });
 
 test("a burst has one shared listener, no retained registrations and at most one timer per note", async () => {

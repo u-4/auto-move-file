@@ -231,3 +231,31 @@
     min-width: 36px;
   }
 }
+
+.amf-preview .amf-list {
+  max-height: 45vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.amf-preview .amf-list > div {
+  padding: .6em 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.amf-preview .amf-skip {
+  color: var(--text-muted);
+}
+
+.amf-preview .amf-warning {
+  color: var(--text-warning);
+}
+
+.amf-preview .amf-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .75em;
+  margin-top: .75em;
+  flex-wrap: wrap;
+}
