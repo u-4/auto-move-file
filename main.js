@@ -1090,7 +1090,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     this.writes.set(source, to);
     this.targets.add(key);
     try {
-      if (dir !== '/' && !vault.getAbstractFileByPath(dir)) {
+      if (dir !== '/' && (this.preparing.has(dir) || !vault.getAbstractFileByPath(dir))) {
         await this.ensureFolder(dir);
         if (!current()) return false;
       }

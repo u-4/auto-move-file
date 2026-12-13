@@ -364,3 +364,19 @@ test("switching to manual mode discards pending work without disabling previews"
   await s.tick(3000);
   assert.equal(s.moves.length, 0);
 });
+
+test("a directory may appear in the vault before its creation promise settles", async () => {
+  const s = await fixture(source);
+  const gate = wait();
+  s.items.delete("dest0");
+  s.vault.createFolder = async dir => {
+    s.items.set(dir, { path: dir, children: [] });
+    await gate.promise;
+  };
+  for (const name of ["one.md", "two.md"]) s.vault.emit("create", s.add(name, { tags: ["red"] }));
+  assert.equal(s.moves.length, 0);
+  gate.resolve();
+  await settle();
+  assert.equal(s.moves.length, 2);
+  assert.equal(s.plugin.preparing.size, 0);
+});
