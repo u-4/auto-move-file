@@ -1,9 +1,141 @@
-const { Plugin, Notice, PluginSettingTab, Setting, FuzzySuggestModal, Modal, Platform } = require('obsidian');
+const { getLanguage, moment, Plugin, Notice, PluginSettingTab, Setting, FuzzySuggestModal, Modal, Platform } = require('obsidian');
 
 // 调试开关：设为 true 时在控制台输出详细日志
 const DEBUG = false;
 function debugLog(...args) {
-  if (DEBUG) debugLog(...args);
+  if (DEBUG) console.debug(...args);
+}
+
+// Keep the upstream single-file installation. Only labels are translated.
+// Each entry contains Simplified Chinese, English and Japanese, in that order.
+const messages = {
+  editRule: ["编辑规则", "Edit rule", "規則を編集"],
+  newRule: ["添加规则", "Add rule", "規則を追加"],
+  watchMode: ["监控模式", "Match against", "判定の対象"],
+  watchModeHelp: ["选择监控模式", "Choose a note property or the file name.", "ノートのプロパティかファイル名を選びます。"],
+  propertyValue: ["监控属性值", "Property value", "プロパティの値"],
+  byName: ["监控文件名", "File name", "ファイル名"],
+  property: ["监控属性", "Property", "プロパティ"],
+  propertyHelp: ["要监控的 frontmatter 属性名（如：tags、status、form 等）", "Property in the note’s frontmatter, such as tags or status.", "tagsやstatusなど、判定に使うプロパティ名を入力します。"],
+  trigger: ["触发值", "Trigger value", "実行する値"],
+  triggerHelp: ["当属性包含此值时，触发归档", "Apply the rule when the property matches this value.", "プロパティがこの値に一致すると規則を適用します。"],
+  published: ["已发", "published", "公開"],
+  block: ["阻止值", "Blocking value", "除外する値"],
+  blockHelp: ["如果属性同时包含此值，则不移动（留空则不阻止）", "Skip the rule if this value also matches. Leave blank to ignore.", "この値にも一致したら規則を適用しません。空欄なら除外しません。"],
+  pending: ["待发", "draft", "下書き"],
+  pattern: ["文件名包含字符", "File name pattern", "ファイル名の条件"],
+  patternHelp: ["输入文件名必须包含的字符串（不区分大小写）", "File name rules run on rename. Matching ignores case.", "改名したときに判定します。英字の大文字と小文字は区別しません。"],
+  patternExample: ["例如：已发、完成、done等", "For example, done", "例　完了"],
+  match: ["匹配方式", "Match type", "一致の条件"],
+  exact: ["🎯 精确匹配", "Exact", "完全一致"],
+  fuzzy: ["🔍 模糊匹配", "Pattern", "部分一致・正規表現"],
+  target: ["目标文件夹", "Destination folder", "移動先・コピー先"],
+  targetHelp: ["文件移动的目标路径", "Folder path from the vault root.", "保管庫の先頭からのフォルダ名を入力します。"],
+  targetExample: ["归档/已发文章", "Archive/Published", "保管/公開"],
+  pick: ["选择文件夹", "Choose folder", "フォルダを選ぶ"],
+  enable: ["启用此规则", "Enable rule", "この規則を使う"],
+  enableHelp: ["是否启用此规则", "Only enabled rules are applied.", "有効な規則だけを適用します。"],
+  archive: ["文件夹归档模式", "Move a folder", "フォルダごと移動"],
+  archiveHelp: ["勾选时归档指定的整个文件夹，不勾选时只归档单个文件", "Move the entire source folder, including every file inside.", "移動元フォルダの中身をすべて移動します。"],
+  source: ["源文件夹", "Source folder", "移動元フォルダ"],
+  sourceHelp: ["选择要归档的源文件夹路径", "Leave blank to move the folder containing the note.", "空欄ならノートが入っているフォルダを移動します。"],
+  sourceExample: ["选择要归档的源文件夹", "Choose a folder to move", "移動するフォルダを選ぶ"],
+  copyMode: ["复制模式", "Copy note", "ノートをコピー"],
+  copyHelp: ["勾选时复制文件到目标文件夹（保留原文件），不勾选时移动文件到目标文件夹", "Keep the original note. Turn off to move it instead.", "元のノートを残します。オフにすると移動します。"],
+  cancel: ["取消", "Cancel", "キャンセル"],
+  save: ["保存", "Save", "保存"],
+  activeCommand: ["检查并移动当前文章", "Apply rules to the active note", "今のノートに規則を適用"],
+  noActive: ["没有活动的文件", "Open a note first.", "ノートが開かれていません。"],
+  allCommand: ["检查并移动所有文章", "Apply rules to all notes in scope", "対象ノートすべてに規則を適用"],
+  root: ["文件在根目录中，无法归档文件夹", "The vault root cannot be moved.", "保管庫の最上位フォルダは移動できません。"],
+  general: ["全局配置", "General", "全体の設定"],
+  watch: ["监控文件夹", "Watched folder", "対象フォルダ"],
+  watchHelp: ["监控的文件夹路径（留空则监控整个仓库）", "Include subfolders. Leave blank for the entire vault.", "下の階層も対象です。空欄なら保管庫全体を対象にします。"],
+  optional: ["留空则忽略", "Optional", "省略可"],
+  keywords: ["监控关键词", "File name keywords", "ファイル名のキーワード"],
+  keywordsHelp: ["文件名包含的关键词（多个用逗号分隔）", "Match any of these comma-separated keywords.", "半角コンマで区切ります。どれかを含むファイルが対象です。"],
+  delay: ["延迟时间", "Delay", "待ち時間"],
+  delayHelp: ["文件修改后延迟多久执行检查", "Wait this long before checking edited notes.", "編集してから判定するまでの時間です。"],
+  ms: ["毫秒 (ms)", "Milliseconds", "ミリ秒"],
+  seconds: ["秒 (s)", "Seconds", "秒"],
+  minutes: ["分钟 (min)", "Minutes", "分"],
+  scan: ["扫描文件夹", "Manual scan folder", "手動で調べるフォルダ"],
+  scanHelp: ["手动触发\"检查所有文件\"时扫描的文件夹（留空则扫描整个仓库）", "Limit a manual scan to this folder and its subfolders. The other filters still apply.", "一括操作の対象をこのフォルダ以下に絞ります。ほかの絞り込み条件も適用します。"],
+  entire: ["留空则扫描整个仓库", "Entire vault", "保管庫全体"],
+  priority: ["执行优先级模式", "Rule priority", "規則の優先順"],
+  priorityHelp: ["当文件匹配多个规则时，决定哪个规则优先执行", "Only the first matching rule runs.", "複数の規則に一致したときは最初の1件だけ適用します。"],
+  byRule: ["📋 按规则顺序", "Rule order", "規則の順"],
+  byProperty: ["📝 按属性值顺序", "Property order", "プロパティの記載順"],
+  auto: ["实时监控归档", "Automatic processing", "自動処理"],
+  autoHelp: ["开启时自动触发，关闭时只能手动触发", "Turn off to use manual commands only.", "オフにすると手動でのみ実行できます。"],
+  on: ["实时监控已开启", "Automatic processing enabled.", "自動処理を有効にしました。"],
+  off: ["实时监控已关闭", "Automatic processing disabled.", "自動処理を無効にしました。"],
+  rules: ["规则列表", "Rules", "規則一覧"],
+  add: ["+ 添加新规则", "Add rule", "規則を追加"],
+  empty: ["暂无规则，请添加新规则", "No rules yet. Add a rule to get started.", "規則を追加するとここに表示されます。"],
+  enabled: ["启用", "Enabled", "有効"],
+  watchType: ["监控", "Match", "対象"],
+  condition: ["触发条件", "Condition", "条件"],
+  mode: ["模式", "Action", "動作"],
+  actions: ["操作", "Controls", "操作"],
+  filename: ["📄 文件名", "File name", "ファイル名"],
+  field: ["🏷️ 属性", "Property", "プロパティ"],
+  partial: ["🔍 模糊", "Pattern", "部分一致"],
+  equal: ["🎯 精确", "Exact", "完全一致"],
+  folder: ["📁 文件夹", "Move folder", "フォルダ移動"],
+  copy: ["📋 复制", "Copy", "コピー"],
+  move: ["➡️ 移动", "Move", "移動"],
+  deleteSelected: ["🗑️ 删除选中", "Delete selected", "選択分を削除"],
+  disableSelected: ["⏸️ 禁用选中", "Disable selected", "選択分を無効化"],
+  enableSelected: ["▶️ 启用选中", "Enable selected", "選択分を有効化"],
+  manual: ["手动操作", "Manual actions", "手動操作"],
+  current: ["测试当前文件", "Current note", "今のノート"],
+  activeHelp: ["检查当前活动文件是否符合移动条件", "Apply the first matching rule to the current note.", "今のノートに最初に一致する規則を適用します。"],
+  all: ["检查所有文件", "All notes in scope", "対象ノートすべて"],
+  allHelp: ["检查所有符合条件的文件", "Apply rules to all matching notes.", "条件に合うすべてのノートに規則を適用します。"],
+  scanAll: ["检查所有", "Apply rules to all", "一括で規則を適用"],
+  author: ["作者", "Original author", "原作者"],
+  selectDelete: ["请先选择要删除的规则", "Select rules to delete.", "削除する規則を選んでください。"],
+  deleted: ["已删除选中的规则", "Selected rules deleted.", "選んだ規則を削除しました。"],
+  selectRules: ["请先选择要操作的规则", "Select one or more rules.", "規則を選んでください。"],
+  reordered: ["规则顺序已更新", "Rule order updated.", "規則の順番を変更しました。"],
+  nameMatch: ["模糊匹配不区分大小写，支持正则表达式。精确匹配不含扩展名。", "Patterns include the extension and support regular expressions. Exact matches omit the extension.", "部分一致は拡張子を含み、正規表現も使えます。完全一致は拡張子を除いて判定します。"],
+  valueMatch: ["模糊匹配不区分大小写，支持正则表达式。精确匹配区分大小写。", "Patterns ignore case and support regular expressions. Exact matches are case sensitive.", "部分一致は大文字と小文字を区別せず、正規表現も使えます。完全一致は大文字と小文字を区別します。"],
+  missing: ["找不到源文件夹「{0}」", "Source folder “{0}” not found.", "移動元の「{0}」が見つかりません。"],
+  exists: ["目标位置已有「{0}」", "“{0}” already exists at the destination.", "同じ名前の「{0}」がすでにあります。"],
+  archived: ["已移动文件夹「{0}」", "Moved folder “{0}”.", "フォルダ「{0}」を移動しました。"],
+  folderError: ["文件夹移动失败。{0}", "Could not move folder. {0}", "フォルダを移動できませんでした。{0}"],
+  copied: ["已复制「{0}」", "Copied “{0}”.", "「{0}」をコピーしました。"],
+  copyError: ["复制失败。{0}", "Could not copy the note. {0}", "コピーできませんでした。{0}"],
+  moved: ["已移动「{0}」", "Moved “{0}”.", "「{0}」を移動しました。"],
+  moveError: ["移动失败。{0}", "Could not move the note. {0}", "移動できませんでした。{0}"],
+  scanInfo: ["扫描范围为「{0}」。", " Scanned “{0}”.", "「{0}」を調べました。"],
+  scanned: ["已检查{0}个文件，移动了{1}个文件。{2}", "Checked {0} notes and moved {1}. {2}", "{0}件を確認し、{1}件を移動しました。{2}"],
+  title: ["自动移动文件插件设置 v{0}", "Auto Move File v{0}", "Auto Move File v{0}"],
+  order: ["优先级为{0}。", "Priority set to {0}.", "優先順を「{0}」にしました。"],
+  selected: ["已选中 {0} 个规则", "Selected rules: {0}", "選択中の規則は{0}件です。"],
+  disabledRules: ["已禁用选中的规则", "Selected rules disabled.", "選んだ規則を無効にしました。"],
+  enabledRules: ["已启用选中的规则", "Selected rules enabled.", "選んだ規則を有効にしました。"],
+  raise: ["上移", "Move up", "上へ"],
+  lower: ["下移", "Move down", "下へ"],
+  remove: ["删除规则", "Delete rule", "規則を削除"],
+  select: ["选择规则 {0}", "Select rule {0}", "規則{0}を選択"],
+  inactive: ["未启用", "Disabled", "無効"],
+  apply: ["应用规则", "Apply rules", "規則を適用"],
+  formatted: ["{0}（{1}）", "{0} · {1}", "{0}・{1}"],
+};
+
+function languageIndex() {
+  const locale = (typeof getLanguage === 'function' && getLanguage()) ||
+    (typeof document !== 'undefined' && document.documentElement?.lang) ||
+    moment?.locale?.() || (typeof navigator !== 'undefined' && navigator.language) || 'en';
+  const language = String(locale).toLowerCase().split(/[-_]/)[0];
+  return language === 'zh' ? 0 : language === 'ja' ? 2 : 1;
+}
+
+function t(key, ...args) {
+  const message = messages[key][languageIndex()];
+  return args.length ? message.replace(/\{(\d+)\}/g, (_, i) => String(args[i])) : message;
 }
 
 // 默认配置
@@ -78,9 +210,10 @@ function fuzzyMatch(text, pattern) {
 
 // 规则编辑模态框
 class RuleEditModal extends Modal {
-  constructor(app, plugin, rule, onSave) {
+  constructor(app, plugin, rule, onSave, isNew = !rule) {
     super(app);
     this.plugin = plugin;
+    this.isNew = isNew;
     this.rule = rule;
     this.onSave = onSave;
   }
@@ -90,14 +223,14 @@ class RuleEditModal extends Modal {
     contentEl.empty();
     contentEl.addClass('auto-move-file-modal');
 
-    contentEl.createEl('h2', { text: this.rule ? '编辑规则' : '添加规则' });
+    contentEl.createEl('h2', { text: t(this.isNew ? 'newRule' : 'editRule') });
 
     if (!this.rule) {
       this.rule = {
         id: Date.now(),
         enabled: true,
         watchProperty: 'tags',
-        triggerValue: '已发',
+        triggerValue: '',
         targetFolder: '',
         blockingValue: '',
         copyMode: false,
@@ -111,27 +244,27 @@ class RuleEditModal extends Modal {
 
     // 监控模式
     new Setting(contentEl)
-      .setName('监控模式')
-      .setDesc('选择监控模式')
+      .setName(t('watchMode'))
+      .setDesc(t('watchModeHelp'))
       .addDropdown(dropdown => {
         dropdown
-          .addOption('property', '监控属性值')
-          .addOption('filename', '监控文件名')
+          .addOption('property', t('propertyValue'))
+          .addOption('filename', t('byName'))
           .setValue(this.rule.watchMode || 'property')
           .onChange(value => {
             this.rule.watchMode = value;
             // 切换监控模式时重置为该模式的推荐匹配方式
             this.rule.matchMode = value === 'filename' ? 'fuzzy' : 'exact';
             this.close();
-            new RuleEditModal(this.app, this.plugin, this.rule, this.onSave).open();
+            new RuleEditModal(this.app, this.plugin, this.rule, this.onSave, this.isNew).open();
           });
       });
 
     // 根据监控模式显示不同的配置项
     if (this.rule.watchMode === 'property') {
       new Setting(contentEl)
-        .setName('监控属性')
-        .setDesc('要监控的 frontmatter 属性名（如：tags、status、form 等）')
+        .setName(t('property'))
+        .setDesc(t('propertyHelp'))
         .addText(text => {
           text
             .setPlaceholder('tags')
@@ -142,11 +275,11 @@ class RuleEditModal extends Modal {
         });
 
       new Setting(contentEl)
-        .setName('触发值')
-        .setDesc('当属性包含此值时，触发归档')
+        .setName(t('trigger'))
+        .setDesc(t('triggerHelp'))
         .addText(text => {
           text
-            .setPlaceholder('已发')
+            .setPlaceholder(t('published'))
             .setValue(this.rule.triggerValue)
             .onChange(value => {
               this.rule.triggerValue = value.trim();
@@ -154,11 +287,11 @@ class RuleEditModal extends Modal {
         });
 
       new Setting(contentEl)
-        .setName('阻止值')
-        .setDesc('如果属性同时包含此值，则不移动（留空则不阻止）')
+        .setName(t('block'))
+        .setDesc(t('blockHelp'))
         .addText(text => {
           text
-            .setPlaceholder('待发')
+            .setPlaceholder(t('pending'))
             .setValue(this.rule.blockingValue)
             .onChange(value => {
               this.rule.blockingValue = value.trim();
@@ -166,11 +299,11 @@ class RuleEditModal extends Modal {
         });
     } else {
       new Setting(contentEl)
-        .setName('文件名包含字符')
-        .setDesc('输入文件名必须包含的字符串（不区分大小写）')
+        .setName(t('pattern'))
+        .setDesc(t('patternHelp'))
         .addText(text => {
           text
-            .setPlaceholder('例如：已发、完成、done等')
+            .setPlaceholder(t('patternExample'))
             .setValue(this.rule.filenamePattern || '')
             .onChange(value => {
               this.rule.filenamePattern = value.trim();
@@ -180,16 +313,16 @@ class RuleEditModal extends Modal {
 
     // 匹配方式（精确 / 模糊）
     const matchModeDesc = this.rule.watchMode === 'filename'
-      ? '模糊：文件名包含关键字即触发（如填"笔记"则所有含"笔记"的文件名都触发，不区分大小写）；精确：文件名（不含扩展名）完全一致'
-      : '模糊：属性值包含触发值即触发（如属性值为"已发布"时填"已发"即可，不区分大小写）；精确：属性值必须完全等于触发值';
+      ? t('nameMatch')
+      : t('valueMatch');
 
     new Setting(contentEl)
-      .setName('匹配方式')
+      .setName(t('match'))
       .setDesc(matchModeDesc)
       .addDropdown(dropdown => {
         dropdown
-          .addOption('exact', '🎯 精确匹配')
-          .addOption('fuzzy', '🔍 模糊匹配')
+          .addOption('exact', t('exact'))
+          .addOption('fuzzy', t('fuzzy'))
           .setValue(getMatchMode(this.rule))
           .onChange(value => {
             this.rule.matchMode = value;
@@ -198,11 +331,11 @@ class RuleEditModal extends Modal {
 
     // 目标文件夹
     new Setting(contentEl)
-      .setName('目标文件夹')
-      .setDesc('文件移动的目标路径')
+      .setName(t('target'))
+      .setDesc(t('targetHelp'))
       .addText(text => {
         text
-          .setPlaceholder('归档/已发文章')
+          .setPlaceholder(t('targetExample'))
           .setValue(this.rule.targetFolder)
           .onChange(value => {
             this.rule.targetFolder = value.trim();
@@ -210,20 +343,20 @@ class RuleEditModal extends Modal {
       })
       .addButton(button => {
         button
-          .setButtonText('选择文件夹')
+          .setButtonText(t('pick'))
           .onClick(() => {
             new FolderSuggestModal(this.app, (folder) => {
               this.rule.targetFolder = folder;
               this.close();
-              new RuleEditModal(this.app, this.plugin, this.rule, this.onSave).open();
+              new RuleEditModal(this.app, this.plugin, this.rule, this.onSave, this.isNew).open();
             }).open();
           });
       });
 
     // 启用状态
     new Setting(contentEl)
-      .setName('启用此规则')
-      .setDesc('是否启用此规则')
+      .setName(t('enable'))
+      .setDesc(t('enableHelp'))
       .addToggle(toggle => {
         toggle
           .setValue(this.rule.enabled)
@@ -234,26 +367,26 @@ class RuleEditModal extends Modal {
 
     // 文件夹归档模式
     new Setting(contentEl)
-      .setName('文件夹归档模式')
-      .setDesc('勾选时归档指定的整个文件夹，不勾选时只归档单个文件')
+      .setName(t('archive'))
+      .setDesc(t('archiveHelp'))
       .addToggle(toggle => {
         toggle
           .setValue(this.rule.archiveFolder || false)
           .onChange(value => {
             this.rule.archiveFolder = value;
             this.close();
-            new RuleEditModal(this.app, this.plugin, this.rule, this.onSave).open();
+            new RuleEditModal(this.app, this.plugin, this.rule, this.onSave, this.isNew).open();
           });
       });
 
     // 源文件夹选择（仅在文件夹归档模式下显示）
     if (this.rule.archiveFolder) {
       new Setting(contentEl)
-        .setName('源文件夹')
-        .setDesc('选择要归档的源文件夹路径')
+        .setName(t('source'))
+        .setDesc(t('sourceHelp'))
         .addText(text => {
           text
-            .setPlaceholder('选择要归档的源文件夹')
+            .setPlaceholder(t('sourceExample'))
             .setValue(this.rule.sourceFolder || '')
             .onChange(value => {
               this.rule.sourceFolder = value.trim();
@@ -261,12 +394,12 @@ class RuleEditModal extends Modal {
         })
         .addButton(button => {
           button
-            .setButtonText('选择文件夹')
+            .setButtonText(t('pick'))
             .onClick(() => {
               new FolderSuggestModal(this.app, (folder) => {
                 this.rule.sourceFolder = folder;
                 this.close();
-                new RuleEditModal(this.app, this.plugin, this.rule, this.onSave).open();
+                new RuleEditModal(this.app, this.plugin, this.rule, this.onSave, this.isNew).open();
               }).open();
             });
         });
@@ -275,8 +408,8 @@ class RuleEditModal extends Modal {
     // 复制模式（只在文件模式下可用）
     if (!this.rule.archiveFolder) {
       new Setting(contentEl)
-        .setName('复制模式')
-        .setDesc('勾选时复制文件到目标文件夹（保留原文件），不勾选时移动文件到目标文件夹')
+        .setName(t('copyMode'))
+        .setDesc(t('copyHelp'))
         .addToggle(toggle => {
           toggle
             .setValue(this.rule.copyMode || false)
@@ -288,15 +421,15 @@ class RuleEditModal extends Modal {
 
     // 保存按钮
     const buttonContainer = contentEl.createDiv();
-    buttonContainer.style.display = 'flex';
+    buttonContainer.addClass('amf-actions');
     buttonContainer.style.justifyContent = 'flex-end';
     buttonContainer.style.gap = '10px';
     buttonContainer.style.marginTop = '20px';
 
-    const cancelButton = buttonContainer.createEl('button', { text: '取消' });
+    const cancelButton = buttonContainer.createEl('button', { text: t('cancel') });
     cancelButton.onclick = () => this.close();
 
-    const saveButton = buttonContainer.createEl('button', { text: '保存' });
+    const saveButton = buttonContainer.createEl('button', { text: t('save') });
     saveButton.style.marginLeft = '10px';
     saveButton.onclick = () => {
       if (this.onSave) {
@@ -358,7 +491,7 @@ class FolderSuggestModal extends FuzzySuggestModal {
 class AutoMovePublishedArticlesPlugin extends Plugin {
   constructor(app, manifest) {
     super(app, manifest);
-    this.settings = DEFAULT_SETTINGS;
+    this.settings = { ...DEFAULT_SETTINGS, rules: DEFAULT_SETTINGS.rules.map(rule => ({ ...rule })) };
   }
 
   async onload() {
@@ -387,20 +520,20 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     // 添加命令
     this.addCommand({
       id: 'check-active-file',
-      name: '检查并移动当前文章',
+      name: t('activeCommand'),
       callback: () => {
         const activeFile = this.app.workspace.getActiveFile();
         if (activeFile) {
           this.checkAndMoveFile(activeFile);
         } else {
-          new Notice('没有活动的文件');
+          new Notice(t('noActive'));
         }
       },
     });
 
     this.addCommand({
       id: 'check-all-files',
-      name: '检查并移动所有文章',
+      name: t('allCommand'),
       callback: () => {
         this.checkAllFiles();
       },
@@ -619,7 +752,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     if (!sourceFolderPath || sourceFolderPath.trim() === '') {
       const fileParent = file.parent;
       if (!fileParent) {
-        new Notice('文件在根目录中，无法归档文件夹');
+        new Notice(t('root'));
         return;
       }
       sourceFolderPath = fileParent.path;
@@ -627,7 +760,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     const sourceFolder = this.app.vault.getAbstractFileByPath(sourceFolderPath);
     if (!sourceFolder || sourceFolder.children === undefined) {
-      new Notice(`源文件夹不存在: ${sourceFolderPath}`);
+      new Notice(t('missing', sourceFolderPath));
       return;
     }
 
@@ -636,7 +769,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     const existingFolder = this.app.vault.getAbstractFileByPath(targetPath);
     if (existingFolder) {
-      new Notice(`文件夹 ${sourceFolderName} 已存在`);
+      new Notice(t('exists', sourceFolderName));
       return;
     }
 
@@ -647,9 +780,9 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     try {
       await this.app.fileManager.renameFile(sourceFolder, targetPath);
-      new Notice(`文件夹 "${sourceFolderName}" 已归档`);
+      new Notice(t('archived', sourceFolderName));
     } catch (error) {
-      new Notice(`归档失败: ${error.message}`, 5000);
+      new Notice(t('folderError', error.message), 5000);
     }
   }
 
@@ -663,16 +796,16 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
     if (existingFile) {
-      new Notice(`文件 ${file.name} 已存在`);
+      new Notice(t('exists', file.name));
       return;
     }
 
     try {
       const content = await this.app.vault.read(file);
       await this.app.vault.create(targetPath, content);
-      new Notice(`文章 "${file.name}" 已复制`);
+      new Notice(t('copied', file.name));
     } catch (error) {
-      new Notice(`复制失败: ${error.message}`, 5000);
+      new Notice(t('copyError', error.message), 5000);
     }
   }
 
@@ -686,15 +819,15 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
     if (existingFile) {
-      new Notice(`文件 ${file.name} 已存在`);
+      new Notice(t('exists', file.name));
       return;
     }
 
     try {
       await this.app.fileManager.renameFile(file, targetPath);
-      new Notice(`文章 "${file.name}" 已移动`);
+      new Notice(t('moved', file.name));
     } catch (error) {
-      new Notice(`移动失败: ${error.message}`, 5000);
+      new Notice(t('moveError', error.message), 5000);
     }
   }
 
@@ -743,8 +876,8 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
       }
     }
 
-    const scanInfo = scanFolder ? `（扫描: ${scanFolder}）` : '';
-    new Notice(`已检查 ${checkedCount} 个文件，移动了 ${movedCount} 个文件${scanInfo}`);
+    const scanInfo = scanFolder ? t('scanInfo', scanFolder) : '';
+    new Notice(t('scanned', checkedCount, movedCount, scanInfo));
   }
 
   async loadSettings() {
@@ -775,18 +908,18 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     containerEl.empty();
     containerEl.addClass('auto-move-file-settings');
 
-    containerEl.createEl('h2', { text: `自动移动文件插件设置 v${this.plugin.manifest.version}` });
+    containerEl.createEl('h2', { text: t('title', this.plugin.manifest.version) });
 
     // 全局配置
-    containerEl.createEl('h3', { text: '全局配置' });
+    containerEl.createEl('h3', { text: t('general') });
 
     // 监控文件夹
     new Setting(containerEl)
-      .setName('监控文件夹')
-      .setDesc('监控的文件夹路径（留空则监控整个仓库）')
+      .setName(t('watch'))
+      .setDesc(t('watchHelp'))
       .addText(text => {
         text
-          .setPlaceholder('留空则忽略')
+          .setPlaceholder(t('optional'))
           .setValue(this.plugin.settings.watchFolder)
           .onChange(async (value) => {
             this.plugin.settings.watchFolder = normalizePath(value.trim());
@@ -795,22 +928,23 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
       })
       .addButton(button => {
         button
-          .setButtonText('选择文件夹')
+          .setButtonText(t('pick'))
           .onClick(() => {
             new FolderSuggestModal(this.app, async (folder) => {
               this.plugin.settings.watchFolder = folder;
               await this.plugin.saveSettings();
+              this.display();
             }).open();
           });
       });
 
     // 监控关键词
     new Setting(containerEl)
-      .setName('监控关键词')
-      .setDesc('文件名包含的关键词（多个用逗号分隔）')
+      .setName(t('keywords'))
+      .setDesc(t('keywordsHelp'))
       .addText(text => {
         text
-          .setPlaceholder('留空则忽略')
+          .setPlaceholder(t('optional'))
           .setValue(this.plugin.settings.keywords)
           .onChange(async (value) => {
             this.plugin.settings.keywords = value;
@@ -820,8 +954,8 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
     // 延迟时间（数字输入 + 单位选择）
     const delayTimeSetting = new Setting(containerEl)
-      .setName('延迟时间')
-      .setDesc('文件修改后延迟多久执行检查');
+      .setName(t('delay'))
+      .setDesc(t('delayHelp'));
     
     delayTimeSetting.addText(text => {
       text
@@ -838,9 +972,9 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     
     delayTimeSetting.addDropdown(dropdown => {
       dropdown
-        .addOption('ms', '毫秒 (ms)')
-        .addOption('s', '秒 (s)')
-        .addOption('min', '分钟 (min)')
+        .addOption('ms', t('ms'))
+        .addOption('s', t('seconds'))
+        .addOption('min', t('minutes'))
         .setValue(this.plugin.settings.delayTimeUnit || 'ms')
         .onChange(async (newUnit) => {
           const oldUnit = this.plugin.settings.delayTimeUnit || 'ms';
@@ -869,11 +1003,11 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
     // 扫描文件夹
     new Setting(containerEl)
-      .setName('扫描文件夹')
-      .setDesc('手动触发"检查所有文件"时扫描的文件夹（留空则扫描整个仓库）')
+      .setName(t('scan'))
+      .setDesc(t('scanHelp'))
       .addText(text => {
         text
-          .setPlaceholder('留空则扫描整个仓库')
+          .setPlaceholder(t('entire'))
           .setValue(this.plugin.settings.scanFolder)
           .onChange(async (value) => {
             this.plugin.settings.scanFolder = normalizePath(value.trim());
@@ -882,7 +1016,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
       })
       .addButton(button => {
         button
-          .setButtonText('选择文件夹')
+          .setButtonText(t('pick'))
           .onClick(() => {
             new FolderSuggestModal(this.app, async (folder) => {
               this.plugin.settings.scanFolder = folder;
@@ -894,39 +1028,39 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
     // 优先级模式
     new Setting(containerEl)
-      .setName('执行优先级模式')
-      .setDesc('当文件匹配多个规则时，决定哪个规则优先执行')
+      .setName(t('priority'))
+      .setDesc(t('priorityHelp'))
       .addDropdown(dropdown => {
         dropdown
-          .addOption('rule', '📋 按规则顺序')
-          .addOption('property', '📝 按属性值顺序')
+          .addOption('rule', t('byRule'))
+          .addOption('property', t('byProperty'))
           .setValue(this.plugin.settings.priorityMode || 'rule')
           .onChange(async (value) => {
             this.plugin.settings.priorityMode = value;
             await this.plugin.saveSettings();
-            new Notice(`优先级模式: ${value === 'rule' ? '按规则顺序' : '按属性值顺序'}`);
+            new Notice(t('order', value === 'rule' ? t('byRule') : t('byProperty')));
           });
       });
 
     // 实时监控开关
     new Setting(containerEl)
-      .setName('实时监控归档')
-      .setDesc('开启时自动触发，关闭时只能手动触发')
+      .setName(t('auto'))
+      .setDesc(t('autoHelp'))
       .addToggle(toggle => {
         toggle
           .setValue(this.plugin.settings.realTimeMonitoring !== false)
           .onChange(async (value) => {
             this.plugin.settings.realTimeMonitoring = value;
             await this.plugin.saveSettings();
-            new Notice(value ? '实时监控已开启' : '实时监控已关闭');
+            new Notice(value ? t('on') : t('off'));
           });
       });
 
     // 规则列表
     containerEl.createEl('hr');
-    containerEl.createEl('h3', { text: '规则列表' });
+    containerEl.createEl('h3', { text: t('rules') });
 
-    const addButton = containerEl.createEl('button', { text: '+ 添加新规则' });
+    const addButton = containerEl.createEl('button', { text: t('add') });
     addButton.style.marginBottom = '10px';
     addButton.onclick = () => {
       new RuleEditModal(this.app, this.plugin, null, async (rule) => {
@@ -937,16 +1071,18 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     };
 
     if (this.plugin.settings.rules.length === 0) {
-      containerEl.createDiv({ text: '暂无规则，请添加新规则' });
+      containerEl.createDiv({ text: t('empty') });
     } else {
-      const table = containerEl.createEl('table');
+      const wrapper = containerEl.createDiv({ cls: 'amf-table' });
+      const table = wrapper.createEl('table');
       table.addClass('rules-table');
       table.style.width = '100%';
       table.style.borderCollapse = 'collapse';
 
       const thead = table.createEl('thead');
       const headerRow = thead.createEl('tr');
-      ['', '#', '启用', '监控', '触发条件', '源文件夹', '目标文件夹', '阻止值', '模式', '操作'].forEach(text => {
+      const headings = ['', '#', t('enabled'), t('watchType'), t('condition'), t('source'), t('target'), t('block'), t('mode'), t('actions')];
+      headings.forEach(text => {
         const th = headerRow.createEl('th');
         th.textContent = text;
         th.style.padding = '8px';
@@ -964,6 +1100,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
         checkboxCell.style.padding = '8px';
         const checkbox = checkboxCell.createEl('input');
         checkbox.type = 'checkbox';
+        checkbox.setAttribute('aria-label', t('select', index + 1));
         checkbox.checked = this.selectedRules.has(rule.id);
         checkbox.addEventListener('change', () => {
           if (checkbox.checked) {
@@ -982,19 +1119,20 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
         // 启用状态
         const enabledCell = row.createEl('td');
         enabledCell.textContent = rule.enabled ? '🟢' : '⭕';
+        enabledCell.setAttribute('aria-label', t(rule.enabled ? 'enabled' : 'inactive'));
         enabledCell.style.padding = '8px';
 
         // 监控模式
         const watchModeCell = row.createEl('td');
-        watchModeCell.textContent = rule.watchMode === 'filename' ? '📄 文件名' : '🏷️ 属性';
+        watchModeCell.textContent = rule.watchMode === 'filename' ? t('filename') : t('field');
         watchModeCell.style.padding = '8px';
 
         // 触发条件
         const triggerCell = row.createEl('td');
-        const matchModeLabel = getMatchMode(rule) === 'fuzzy' ? '🔍 模糊' : '🎯 精确';
+        const matchModeLabel = getMatchMode(rule) === 'fuzzy' ? t('partial') : t('equal');
         triggerCell.textContent = rule.watchMode === 'filename'
-          ? `${rule.filenamePattern || '-'}（${matchModeLabel}）`
-          : `${rule.watchProperty}=${rule.triggerValue}（${matchModeLabel}）`;
+          ? t('formatted', rule.filenamePattern || '-', matchModeLabel)
+          : t('formatted', rule.watchProperty + '=' + rule.triggerValue, matchModeLabel);
         triggerCell.style.padding = '8px';
 
         // 源文件夹
@@ -1015,11 +1153,11 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
         // 模式
         const modeCell = row.createEl('td');
         if (rule.archiveFolder) {
-          modeCell.textContent = '📁 文件夹';
+          modeCell.textContent = t('folder');
         } else if (rule.copyMode) {
-          modeCell.textContent = '📋 复制';
+          modeCell.textContent = t('copy');
         } else {
-          modeCell.textContent = '➡️ 移动';
+          modeCell.textContent = t('move');
         }
         modeCell.style.padding = '8px';
 
@@ -1027,9 +1165,15 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
         const actionsCell = row.createEl('td');
         actionsCell.style.padding = '8px';
 
+        Array.from(row.children).forEach((cell, i) => {
+          if (headings[i]) cell.setAttribute('data-label', headings[i]);
+        });
+
         // 上移按钮
         if (index > 0) {
           const upBtn = actionsCell.createEl('button', { text: '⬆️' });
+          upBtn.setAttribute('aria-label', t('raise'));
+          upBtn.title = t('raise');
           upBtn.style.marginRight = '5px';
           upBtn.onclick = () => {
             this.moveRule(index, index - 1);
@@ -1039,6 +1183,8 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
         // 下移按钮
         if (index < this.plugin.settings.rules.length - 1) {
           const downBtn = actionsCell.createEl('button', { text: '⬇️' });
+          downBtn.setAttribute('aria-label', t('lower'));
+          downBtn.title = t('lower');
           downBtn.style.marginRight = '5px';
           downBtn.onclick = () => {
             this.moveRule(index, index + 1);
@@ -1047,9 +1193,11 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
         // 编辑按钮
         const editBtn = actionsCell.createEl('button', { text: '✏️' });
+        editBtn.setAttribute('aria-label', t('editRule'));
+        editBtn.title = t('editRule');
         editBtn.style.marginRight = '5px';
         editBtn.onclick = () => {
-          new RuleEditModal(this.app, this.plugin, rule, async (updatedRule) => {
+          new RuleEditModal(this.app, this.plugin, { ...rule }, async (updatedRule) => {
             const ruleIndex = this.plugin.settings.rules.findIndex(r => r.id === rule.id);
             if (ruleIndex !== -1) {
               this.plugin.settings.rules[ruleIndex] = updatedRule;
@@ -1061,7 +1209,10 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
         // 删除按钮
         const deleteBtn = actionsCell.createEl('button', { text: '🗑️' });
+        deleteBtn.setAttribute('aria-label', t('remove'));
+        deleteBtn.title = t('remove');
         deleteBtn.onclick = () => {
+          this.selectedRules.delete(rule.id);
           this.plugin.settings.rules = this.plugin.settings.rules.filter(r => r.id !== rule.id);
           this.plugin.saveSettings();
           this.display();
@@ -1075,49 +1226,49 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
       const batchDiv = containerEl.createDiv();
       
       this.selectionStatus = batchDiv.createDiv();
-      this.selectionStatus.textContent = '已选中 0 个规则';
+      this.updateSelectionStatus();
       
       const buttonContainer = batchDiv.createDiv();
-      buttonContainer.style.display = 'flex';
+      buttonContainer.addClass('amf-actions');
       buttonContainer.style.gap = '10px';
       buttonContainer.style.marginTop = '10px';
 
-      const deleteButton = buttonContainer.createEl('button', { text: '🗑️ 删除选中' });
+      const deleteButton = buttonContainer.createEl('button', { text: t('deleteSelected') });
       deleteButton.onclick = () => this.batchDelete();
 
-      const disableButton = buttonContainer.createEl('button', { text: '⏸️ 禁用选中' });
+      const disableButton = buttonContainer.createEl('button', { text: t('disableSelected') });
       disableButton.onclick = () => this.batchSetEnabled(false);
 
-      const enableButton = buttonContainer.createEl('button', { text: '▶️ 启用选中' });
+      const enableButton = buttonContainer.createEl('button', { text: t('enableSelected') });
       enableButton.onclick = () => this.batchSetEnabled(true);
     }
 
     // 手动操作
     containerEl.createEl('hr');
-    containerEl.createEl('h3', { text: '手动操作' });
+    containerEl.createEl('h3', { text: t('manual') });
 
     new Setting(containerEl)
-      .setName('测试当前文件')
-      .setDesc('检查当前活动文件是否符合移动条件')
+      .setName(t('current'))
+      .setDesc(t('activeHelp'))
       .addButton(button => {
         button
-          .setButtonText('测试当前文件')
+          .setButtonText(t('apply'))
           .onClick(() => {
             const activeFile = this.app.workspace.getActiveFile();
             if (activeFile) {
               this.plugin.checkAndMoveFile(activeFile);
             } else {
-              new Notice('没有活动的文件');
+              new Notice(t('noActive'));
             }
           });
       });
 
     new Setting(containerEl)
-      .setName('检查所有文件')
-      .setDesc('检查所有符合条件的文件')
+      .setName(t('all'))
+      .setDesc(t('allHelp'))
       .addButton(button => {
         button
-          .setButtonText('检查所有')
+          .setButtonText(t('scanAll'))
           .onClick(() => {
             this.plugin.checkAllFiles();
           });
@@ -1130,7 +1281,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     authorDiv.style.padding = '20px';
 
     const authorTitle = authorDiv.createEl('h4');
-    authorTitle.textContent = '作者';
+    authorTitle.textContent = t('author');
 
     const authorButton = authorDiv.createEl('button');
     authorButton.textContent = '极拓工坊';
@@ -1154,25 +1305,25 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
 
   updateSelectionStatus() {
     if (this.selectionStatus) {
-      this.selectionStatus.textContent = `已选中 ${this.selectedRules.size} 个规则`;
+      this.selectionStatus.textContent = t('selected', this.selectedRules.size);
     }
   }
 
   async batchDelete() {
     if (this.selectedRules.size === 0) {
-      new Notice('请先选择要删除的规则');
+      new Notice(t('selectDelete'));
       return;
     }
     this.plugin.settings.rules = this.plugin.settings.rules.filter(r => !this.selectedRules.has(r.id));
     await this.plugin.saveSettings();
     this.selectedRules.clear();
     this.display();
-    new Notice('已删除选中的规则');
+    new Notice(t('deleted'));
   }
 
   async batchSetEnabled(enabled) {
     if (this.selectedRules.size === 0) {
-      new Notice('请先选择要操作的规则');
+      new Notice(t('selectRules'));
       return;
     }
     this.plugin.settings.rules.forEach(rule => {
@@ -1182,7 +1333,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     });
     await this.plugin.saveSettings();
     this.display();
-    new Notice(`${enabled ? '启用' : '禁用'}了选中的规则`);
+    new Notice(t(enabled ? 'enabledRules' : 'disabledRules'));
   }
 
   async moveRule(fromIndex, toIndex) {
@@ -1196,7 +1347,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
     
     await this.plugin.saveSettings();
     this.display();
-    new Notice('规则顺序已更新');
+    new Notice(t('reordered'));
   }
 }
 

@@ -138,7 +138,9 @@ class FuzzySuggestModalMock extends ModalMock {
   setPlaceholder() { return this; }
 }
 
+let locale = 'zh-CN';
 const obsidianMock = {
+  getLanguage: () => locale,
   Plugin: PluginMock,
   Notice: NoticeMock,
   PluginSettingTab: PluginSettingTabMock,
@@ -247,7 +249,7 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
   const manualBtns = findSetting('测试当前文件').controls[0].comp.text;
   const checkAllBtn = findSetting('检查所有文件').controls[0].comp.text;
   check('存在手动操作按钮（测试当前文件/检查所有）',
-    manualBtns === '测试当前文件' && checkAllBtn === '检查所有',
+    manualBtns === '应用规则' && checkAllBtn === '检查所有',
     manualBtns + '/' + checkAllBtn);
 
   // 触发事件处理器，确保 onChange 不抛错
@@ -394,6 +396,31 @@ const mockManifest = { id: 'auto-move-file', version: '9.9.9', name: 'Auto Move 
   check('versions.json 包含当前版本映射', !!versions[manifest.version], JSON.stringify(versions));
   check('仓库包含 LICENSE 与 README.md',
     fs.existsSync(path.join(root, 'LICENSE')) && fs.existsSync(path.join(root, 'README.md')));
+
+  section('Language and rule edits');
+  for (const [lang, heading, edit, none, watch] of [
+    ['ja-JP', '規則一覧', '規則を編集', 'ノートが開かれていません。', '対象フォルダ'],
+    ['zh-CN', '规则列表', '编辑规则', '没有活动的文件', '监控文件夹'],
+    ['en-US', 'Rules', 'Edit rule', 'Open a note first.', 'Watched folder'],
+    ['fr', 'Rules', 'Edit rule', 'Open a note first.', 'Watched folder'],
+  ]) {
+    locale = lang;
+    resetTracking();
+    const localized = new mod(app1, mockManifest);
+    await localized.onload();
+    const before = JSON.stringify(localized.settings);
+    const tab = localized.settingTabs[0];
+    tab.display();
+    check(lang + ' settings', tab.containerEl.textContent.includes(heading) && findSetting(watch));
+    localized.commands[0].callback();
+    check(lang + ' notice', notices.at(-1) === none);
+    tab.containerEl.querySelector('button[title="' + edit + '"]').click();
+    const editor = modalInstances.at(-1);
+    check(lang + ' editor', editor.contentEl.querySelector('h2').textContent === edit);
+    editor.rule.targetFolder = 'unsaved';
+    editor.close();
+    check(lang + ' cancelling keeps stored values', JSON.stringify(localized.settings) === before);
+  }
 
   // ---------- 汇总 ----------
   const failed = results.filter(r => !r.pass);
