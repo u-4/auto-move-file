@@ -502,8 +502,8 @@ class FolderSuggestModal extends FuzzySuggestModal {
 // One shared metadata listener. Never enumerate the vault during startup.
 function installMonitor(plugin, notify) {
   const { vault, metadataCache, workspace } = plugin.app;
-  const waiting = new WeakMap(); // file -> whether this also includes a rename
-  const creating = new WeakSet();
+  let waiting = new WeakMap(); // file -> whether this also includes a rename
+  let creating = new WeakSet();
   const timers = new Map();
   const running = new WeakMap();
   let stopped = false;
@@ -630,7 +630,11 @@ function installMonitor(plugin, notify) {
   plugin.registerEvent(vault.on('modify', (file) => {
     if (!active(file)) return;
     if (creating.has(file)) return; // a creation checks the first valid metadata, even in the foreground
-    if (plugin.settings.rules?.some(r => r.enabled && r.watchMode === 'filename')) return;
+    if (plugin.settings.rules?.some(r => r.enabled && r.watchMode === 'filename')) {
+      const job = timers.get(file);
+      if (job) job.indexed = false;
+      return;
+    }
     if (typeof document !== 'undefined' && document.hidden) {
       const renamed = timers.get(file)?.renamed || waiting.get(file) === true;
       cancel(file);
@@ -661,12 +665,17 @@ function installMonitor(plugin, notify) {
       }
     }));
   });
-  plugin.register(() => {
-    stopped = true;
+  function clearPending() {
     for (const job of timers.values()) clearTimeout(job.timer);
     timers.clear();
+    waiting = new WeakMap();
+    creating = new WeakSet();
+  }
+  plugin.register(() => {
+    stopped = true;
+    clearPending();
   });
-  return { freshness, pendingFor: file => waiting.has(file) || timers.has(file) || running.has(file),
+  return { clearPending, freshness, pendingFor: file => waiting.has(file) || timers.has(file) || running.has(file),
     get pending() { return timers.size; }, get exact() { return supported(plugin.settings); } };
 }
 
@@ -676,6 +685,10 @@ function folderPath(value) {
   if (!path) return '/';
   if (path.split('/').some(part => !part || part === '.' || part === '..' || /[\0:\r\n]/.test(part))) return null;
   return path;
+}
+
+function destinationExists(vault, path) {
+  return Boolean(vault.getAbstractFileByPath(path) || vault.getAbstractFileByPathInsensitive?.(path));
 }
 
 function destinationKey(path) {
@@ -753,6 +766,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
 
     this.writes = new WeakMap();
     this.targets = new Set();
+    this.preparing = new Map();
     this.stopped = false;
     this.localMonitor = installMonitor(this, error => new Notice(t('moveError', error.message), 5000));
 
@@ -942,7 +956,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     row.to = (row.dir === '/' ? '' : row.dir + '/') + row.source.name;
     if (row.from === row.to) return skip('already');
     if (kind === 'folder' && isPathInFolderPath(destinationKey(row.dir), destinationKey(row.from))) return skip('invalid');
-    if (vault.getAbstractFileByPath(row.to)) return skip('duplicate');
+    if (destinationExists(vault, row.to)) return skip('duplicate');
     const parent = vault.getAbstractFileByPath(row.dir);
     if (parent && !Array.isArray(parent.children)) return skip('invalid');
     return row;
@@ -955,7 +969,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     for (const file of files) {
       if (file.extension !== 'md' || (bulk && !isPathInFolderPath(file.path, this.settings.scanFolder))) continue;
       plan.checked++;
-      if (this.localMonitor.freshness(file) === false || !this.app.metadataCache.getFileCache(file)) {
+      if (this.localMonitor.freshness(file) === false || this.localMonitor.pendingFor(file) || !this.app.metadataCache.getFileCache(file)) {
         plan.rows.push({ path: file.path, from: file.path, kind: 'current', reason: 'indexing' });
         continue;
       }
@@ -993,8 +1007,8 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     let done = 0, failed = 0;
     try {
       for (const row of plan.rows) {
-        if (this.stopped || JSON.stringify(this.settings) !== plan.settings) break;
         if (row.reason) continue;
+        if (this.stopped || JSON.stringify(this.settings) !== plan.settings) break;
         try {
           const valid = () => !this.stopped && JSON.stringify(this.settings) === plan.settings &&
             !this.localMonitor.pendingFor(row.file) && this.localMonitor.freshness(row.file) !== false &&
@@ -1051,6 +1065,21 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
+  // Two notes may be the first to use a directory during the same sync.
+  async ensureFolder(dir) {
+    const { vault } = this.app;
+    if (this.preparing.has(dir)) return this.preparing.get(dir);
+    const job = vault.createFolder(dir).catch(error => {
+      if (!Array.isArray(vault.getAbstractFileByPath(dir)?.children)) throw error;
+    });
+    this.preparing.set(dir, job);
+    try {
+      await job;
+    } finally {
+      this.preparing.delete(dir);
+    }
+  }
+
   // All writes, including the automatic ones, take this path. Revalidate
   // after every await before committing a copy or a link-aware move.
   async perform(row, current) {
@@ -1062,15 +1091,15 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     this.targets.add(key);
     try {
       if (dir !== '/' && !vault.getAbstractFileByPath(dir)) {
-        await vault.createFolder(dir);
+        await this.ensureFolder(dir);
         if (!current()) return false;
       }
       if (kind === 'copy') {
         const contents = await vault.read(source);
-        if (!current() || vault.getAbstractFileByPath(to)) return false;
+        if (!current() || destinationExists(vault, to)) return false;
         await vault.create(to, contents);
       } else {
-        if (vault.getAbstractFileByPath(to)) return false;
+        if (destinationExists(vault, to)) return false;
         await fileManager.renameFile(source, to);
       }
       return true;
@@ -1252,6 +1281,7 @@ class AutoMovePublishedArticlesSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.realTimeMonitoring !== false)
           .onChange(async (value) => {
             this.plugin.settings.realTimeMonitoring = value;
+            if (!value) this.plugin.localMonitor.clearPending();
             await this.plugin.saveSettings();
             new Notice(value ? t('on') : t('off'));
           });

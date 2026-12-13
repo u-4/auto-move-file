@@ -322,3 +322,45 @@ async function load(source) {
   sim.plugin.stop();
   return { ms, assetCallbacks, peak, left, retained, reads, pending, moved: sim.moves.length };
 }
+
+test("concurrent destinations share folder creation without dropping either note", async () => {
+  const s = await fixture(source);
+  s.items.delete("dest0");
+  let creates = 0;
+  s.vault.createFolder = async dir => {
+    creates++;
+    await settle();
+    if (s.items.has(dir)) throw Error("folder exists");
+    s.items.set(dir, { path: dir, children: [] });
+  };
+  for (const name of ["item.md", "item2.md"]) s.vault.emit("create", s.add(name, { tags: ["red"] }));
+  await settle();
+  await settle();
+  assert.equal(creates, 1);
+  assert.equal(s.moves.length, 2);
+  assert.equal(s.plugin.preparing.size, 0);
+});
+
+test("case variants of an existing destination block previews and automatic moves", async () => {
+  const s = await fixture(source);
+  s.add("ABC.md", {}, "dest0");
+  s.vault.getAbstractFileByPathInsensitive = path =>
+    [...s.items.values()].find(f => f.path.toLowerCase() === path.toLowerCase());
+  const file = s.add("abc.md", { tags: ["red"] });
+  assert.equal(s.plugin.planActions([file], true).ready, 0);
+  s.vault.emit("create", file);
+  await settle();
+  assert.equal(s.moves.length, 0);
+});
+
+test("switching to manual mode discards pending work without disabling previews", async () => {
+  const s = await fixture(source);
+  const file = s.add("file.md", green);
+  s.vault.emit("modify", file);
+  s.plugin.settings.realTimeMonitoring = false;
+  s.plugin.localMonitor.clearPending();
+  assert.equal(s.timers.size, 0);
+  assert.equal(s.plugin.planActions([file], false).ready, 1);
+  await s.tick(3000);
+  assert.equal(s.moves.length, 0);
+});
