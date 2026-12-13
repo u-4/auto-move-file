@@ -13,6 +13,10 @@
 - 手动操作先预览，确认后再次检查。目标已存在或多项指向同一位置时跳过。移动文件夹时请单独预览当前笔记。自动操作仍然独立运行。
 - 使用 Node.js 24 执行 `npm ci`、`npm test` 和 `npm run build`。测试仅使用模拟笔记。
 
+可按以下顺序查看改动。界面翻译可单独采用，后续改动复用了前面的函数。
+
+[多语言与设置](https://github.com/u-4/auto-move-file/commit/9128ff2a293c256e3c39ab24ce77930130990621) · [自动检查](https://github.com/u-4/auto-move-file/commit/804dedd3ba79daade103d53599a9bdf403194ec0) · [手动预览](https://github.com/u-4/auto-move-file/commit/476712901fcf9b36dcca29378a4cd40674edf202) · [并发移动](https://github.com/u-4/auto-move-file/commit/d3b2af9a45d5bde0bf406a56d3ea463e17a7caea)
+
 **Website**: [https://gitapp.net](https://gitapp.net)
 
 ## 中文文档

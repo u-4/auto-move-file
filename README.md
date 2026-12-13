@@ -13,6 +13,10 @@ This is an independent development fork of [Auto Move File by 极拓工坊](http
 - Manual commands show proposed destinations before writing. Only confirmed, still-valid actions can run. Existing destinations and duplicate targets are skipped. Review folder moves individually from the active note. Automatic actions remain independent.
 - Run `npm ci`, `npm test` and `npm run build` with Node.js 24. Tests use simulated notes. The runtime has no new dependencies.
 
+Review changes in order. Localization can be applied on its own. Later changes use the earlier helpers.
+
+[Languages and settings](https://github.com/u-4/auto-move-file/commit/9128ff2a293c256e3c39ab24ce77930130990621) · [Automatic checks](https://github.com/u-4/auto-move-file/commit/804dedd3ba79daade103d53599a9bdf403194ec0) · [Manual previews](https://github.com/u-4/auto-move-file/commit/476712901fcf9b36dcca29378a4cd40674edf202) · [Concurrent moves](https://github.com/u-4/auto-move-file/commit/d3b2af9a45d5bde0bf406a56d3ea463e17a7caea)
+
 **Website**: [https://gitapp.net](https://gitapp.net)
 
 An Obsidian plugin that automatically moves or copies files to specified directories based on frontmatter properties or filenames. Supports multiple rules, multiple property monitoring, and flexible target folder configuration.

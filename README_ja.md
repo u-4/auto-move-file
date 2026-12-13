@@ -4,6 +4,10 @@
 
 [极拓工坊のAuto Move File](https://github.com/Lsywk25/auto-move-file)の3.2.2から分かれて開発を続ける非公式版です。元の作者の表示と[MITライセンス](LICENSE)を引き継いでいます。このページで紹介する変更は、このリポジトリで管理しています。
 
+変更の履歴は次の順に読めます。表示言語と設定画面の変更は単独で取り込めます。それ以降は先の変更で追加した処理を使います。
+
+[表示言語と設定画面](https://github.com/u-4/auto-move-file/commit/9128ff2a293c256e3c39ab24ce77930130990621) · [自動判定](https://github.com/u-4/auto-move-file/commit/804dedd3ba79daade103d53599a9bdf403194ec0) · [手動操作の確認](https://github.com/u-4/auto-move-file/commit/476712901fcf9b36dcca29378a4cd40674edf202) · [同時移動](https://github.com/u-4/auto-move-file/commit/d3b2af9a45d5bde0bf406a56d3ea463e17a7caea)
+
 ## 手動で移動先を確認する
 
 1. 設定で「自動処理」をオフにすると、手動操作だけを試せます。
