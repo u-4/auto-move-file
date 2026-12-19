@@ -11,6 +11,7 @@ This is an independent development fork of [Auto Move File by 极拓工坊](http
 - Settings, commands, dialogs and notices follow Obsidian's language. Chinese, English and Japanese are supported. Other languages use English. Rules and paths keep their original values.
 - Automatic checks share a listener and wait for current properties. No startup scan runs. Simple ordered, exact property moves also handle new notes after startup. More complex rules keep their edit and rename triggers.
 - Manual commands show proposed destinations before writing. Only confirmed, still-valid actions can run. Existing destinations and duplicate targets are skipped. Review folder moves individually from the active note. Automatic actions remain independent.
+- Set `"ignoreFolders": ["Excluded/", "Records/Hidden"]` in the plugin's `data.json` to exclude folders and their descendants from automatic and manual processing. Folder moves that would also move an excluded folder are skipped. The default is `[]`. Reload the plugin after editing the setting.
 - Run `npm ci`, `npm test` and `npm run build` with Node.js 24. Tests use simulated notes. The runtime has no new dependencies.
 
 Review changes in order. Localization can be applied on its own. Later changes use the earlier helpers.
