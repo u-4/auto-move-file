@@ -116,3 +116,55 @@ test("a failed action does not hide later successes or run a file twice", async 
   assert.deepEqual(s.moves, [["inbox/second.md", "dest0/second.md"]]);
   assert.match(s.notices.at(-1), /Completed: 1. Skipped: 0. Failed: 1/);
 });
+
+test("manual previews omit excluded notes even before metadata is indexed", async () => {
+  const settings = fixtureSettings();
+  settings.ignoreFolders = ["Excluded/", ""];
+  const s = await fixture(source, settings);
+  const excluded = s.add("a.md", red, "Excluded/nested");
+  const unindexed = s.add("b.md", undefined, "Excluded");
+  const ordinary = s.add("c.md", red, "ExcludedMore");
+  assert.equal(s.plugin.planActions([excluded], false).ready, 0);
+  const plan = s.plugin.planActions([excluded, unindexed, ordinary], true);
+  assert.deepEqual(Array.from(plan.rows, row => row.path), [ordinary.path]);
+  assert.equal(plan.ready, 1);
+  await s.plugin.applyPlan(plan);
+  assert.deepEqual(s.moves, [["ExcludedMore/c.md", "dest0/c.md"]]);
+});
+
+test("folder rules cannot move excluded folders or their ancestors from another note", async () => {
+  for (const automatic of [false, true]) {
+    for (const from of ["Records", "Records/Hidden", "Records/Hidden/nested", "Records/HiddenMore"]) {
+      const settings = fixtureSettings();
+      settings.ignoreFolders = ["Records/Hidden/"];
+      const s = await fixture(source, settings);
+      const file = s.add("a.md", red);
+      const rule = s.settings.rules[0];
+      rule.archiveFolder = true;
+      const name = from.split('/').at(-1);
+      s.items.set(from, { name, path: from, children: [] });
+      rule.sourceFolder = from;
+      const included = from === "Records/HiddenMore";
+      if (automatic) {
+        s.vault.emit("rename", file, "old.md");
+        await s.tick(2000);
+      } else {
+        const plan = s.plugin.planActions([file], false);
+        assert.equal(plan.ready, included ? 1 : 0);
+        await s.plugin.applyPlan(plan);
+      }
+      assert.deepEqual(s.moves, included ? [[from, `dest0/${name}`]] : []);
+    }
+  }
+});
+
+test("a new exclusion invalidates a manual preview", async () => {
+  const s = await fixture(source);
+  const file = s.add("a.md", red);
+  const plan = s.plugin.planActions([file], false);
+  assert.equal(plan.ready, 1);
+  s.plugin.settings.ignoreFolders = ["inbox"];
+  await s.plugin.applyPlan(plan);
+  assert.deepEqual(s.moves, []);
+  assert.equal(file.path, "inbox/a.md");
+});

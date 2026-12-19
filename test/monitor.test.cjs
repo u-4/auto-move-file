@@ -380,3 +380,90 @@ test("a directory may appear in the vault before its creation promise settles", 
   assert.equal(s.moves.length, 2);
   assert.equal(s.plugin.preparing.size, 0);
 });
+
+test("excluded folders do not move notes on create, modify or rename", async () => {
+  const settings = fixtureSettings();
+  settings.ignoreFolders = ["/Excluded/", "Records/Hidden", "", "  ", "/"];
+  const properties = [
+    ["tags", "family"], ["tags", "Projects"], ["tags", "shared"],
+    ["status", "completed"], ["status", "archived"],
+  ];
+  properties.forEach(([watchProperty, triggerValue], i) => {
+    Object.assign(settings.rules[i], { watchProperty, triggerValue });
+  });
+  const s = await fixture(source, settings);
+  const included = ["inbox", "ExcludedMore", "Records/HiddenMore"];
+  const excluded = ["Excluded", "Excluded/project", "Records/Hidden"];
+  for (const event of ["create", "modify", "rename"]) {
+    for (const [i, [property, value]] of properties.entries()) {
+      const fields = { [property]: property === "tags" ? [value] : value };
+      for (const [j, folder] of [...included, ...excluded].entries()) {
+        const note = s.add(`${event}-${i}-${j}.md`, fields, folder);
+        s.vault.emit(event, note, "previous.md");
+        s.indexed(note, fields);
+        await s.tick(2000);
+        assert.equal(note.path, `${included.includes(folder) ? settings.rules[i].targetFolder : folder}/${note.name}`);
+      }
+    }
+  }
+  assert.equal(s.moves.length, 3 * properties.length * included.length);
+});
+
+test("a queued or indexing note renamed into an excluded folder stays there", async () => {
+  for (const event of ["create", "modify"]) {
+    const settings = fixtureSettings();
+    settings.ignoreFolders = ["Excluded/"];
+    const s = await fixture(source, settings);
+    const file = s.add("item.md");
+    s.vault.emit(event, file);
+    s.items.delete(file.path);
+    file.path = "Excluded/item.md";
+    file.parent.path = "Excluded";
+    s.items.set(file.path, file);
+    s.vault.emit("rename", file, "inbox/item.md");
+    s.indexed(file, green);
+    await s.tick(2000);
+    assert.equal(file.path, "Excluded/item.md");
+    assert.deepEqual(s.moves, []);
+  }
+});
+
+test("automatic checks respect newly excluded folders after destination preparation starts", async () => {
+  for (const matchMode of ["exact", "fuzzy"]) {
+    const settings = fixtureSettings();
+    settings.rules[0].matchMode = matchMode;
+    const s = await fixture(source, settings);
+    const gate = wait();
+    s.items.delete("dest0");
+    s.vault.createFolder = async path => { await gate.promise; s.items.set(path, { path, children: [] }); };
+    const file = s.add("item.md", { tags: ["red"] });
+    s.vault.emit("modify", file);
+    s.indexed(file, { tags: ["red"] });
+    await s.tick(2000);
+    assert.equal(s.plugin.preparing.size, 1);
+    s.plugin.settings.ignoreFolders = ["inbox"];
+    gate.resolve();
+    await settle();
+    assert.equal(file.path, "inbox/item.md");
+    assert.deepEqual(s.moves, []);
+  }
+});
+
+test("fallback property and filename rules cannot move notes out of excluded folders", async () => {
+  const settings = fixtureSettings();
+  settings.ignoreFolders = ["Excluded"];
+  settings.rules[0].matchMode = "fuzzy";
+  settings.rules[1].watchMode = "filename";
+  settings.rules[1].filenamePattern = "named";
+  const s = await fixture(source, settings);
+  for (const folder of ["Excluded", "ExcludedMore"]) {
+    const property = s.add("property.md", { tags: ["redder"] }, folder);
+    const named = s.add("named.md", {}, folder);
+    s.vault.emit("rename", property, "old.md");
+    s.vault.emit("rename", named, "old-name.md");
+    await s.tick(2000);
+    assert.equal(property.path, `${folder === "Excluded" ? folder : "dest0"}/property.md`);
+    assert.equal(named.path, `${folder === "Excluded" ? folder : "dest1"}/named.md`);
+  }
+  assert.equal(s.moves.length, 2);
+});

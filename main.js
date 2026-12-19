@@ -23,6 +23,7 @@ const messages = {
   singleFolder: ["请在当前笔记中单独预览文件夹移动", "Preview folder moves from the current note", "ノートを開いてフォルダ移動を個別に確認してください"],
   folderWarning: ["此操作将移动文件夹内的所有内容。", "This moves the entire folder and all its contents.", "フォルダ内のすべてのファイルが移動します。"],
   invalid: ["路径无效", "Invalid path", "この場所は指定できません"],
+  ignored: ["源文件夹与排除范围重叠", "Source folder overlaps an excluded folder", "除外範囲に重なるため見送ります"],
   indexing: ["正在更新属性，请稍后重试", "Properties are updating. Try again shortly.", "プロパティの更新後にもう一度お試しください"],
   previous: ["上一页", "Previous", "前へ"],
   next: ["下一页", "Next", "次へ"],
@@ -153,6 +154,7 @@ function t(key, ...args) {
 const DEFAULT_SETTINGS = {
   // 全局过滤（所有规则都要满足）
   watchFolder: '',      // 监控的文件夹（留空=整个仓库）
+  ignoreFolders: [],
   keywords: '',         // 文件名关键词（留空=不过滤）
   delayTime: 2000,      // 延迟执行时间（毫秒）
   delayTimeUnit: 'ms',  // 延迟时间单位：ms, s, min
@@ -507,7 +509,8 @@ function installMonitor(plugin, notify) {
   const timers = new Map();
   const running = new WeakMap();
   let stopped = false;
-  const active = (file) => !stopped && file?.extension === 'md' && plugin.settings.realTimeMonitoring !== false;
+  const active = (file) => !stopped && file?.extension === 'md' && plugin.settings.realTimeMonitoring !== false &&
+    !plugin.isIgnoredPath(file.path);
   const current = (file) => active(file) && vault.getAbstractFileByPath(file.path) === file;
 
   // Obsidian 1.15.1: cached metadata can lag a write; a matching mtime and
@@ -799,6 +802,14 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     }
   }
 
+  isIgnoredPath(path, includeDescendants = false) {
+    return Array.isArray(this.settings.ignoreFolders) && this.settings.ignoreFolders.some(folder => {
+      const ignored = folderPath(folder);
+      return ignored && ignored !== '/' && (isPathInFolderPath(path, ignored) ||
+        (includeDescendants && isPathInFolderPath(ignored, path)));
+    });
+  }
+
   matchRule(file, isRenamed = false) {
     debugLog('=== checkAndMoveFile called ===');
     debugLog('File path:', file.path);
@@ -808,6 +819,8 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
       debugLog('  -> Not a markdown file');
       return;
     }
+
+    if (this.isIgnoredPath(file.path)) return;
 
     const inFolder = isPathInFolderPath(file.path, this.settings.watchFolder);
     debugLog(`  -> In watch folder: ${inFolder}`);
@@ -951,6 +964,7 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
       if (!row.from || row.from === '/') return skip('root');
       row.source = vault.getAbstractFileByPath(row.from);
       if (!Array.isArray(row.source?.children)) return skip('invalid');
+      if (this.isIgnoredPath(row.source.path, true)) return skip('ignored');
     }
     if (!row.dir) return skip('invalid');
     row.to = (row.dir === '/' ? '' : row.dir + '/') + row.source.name;
@@ -967,7 +981,8 @@ class AutoMovePublishedArticlesPlugin extends Plugin {
     const plan = { checked: 0, ready: 0, rows: [], settings: JSON.stringify(this.settings) };
     const targets = new Map();
     for (const file of files) {
-      if (file.extension !== 'md' || (bulk && !isPathInFolderPath(file.path, this.settings.scanFolder))) continue;
+      if (file.extension !== 'md' || this.isIgnoredPath(file.path) ||
+          (bulk && !isPathInFolderPath(file.path, this.settings.scanFolder))) continue;
       plan.checked++;
       if (this.localMonitor.freshness(file) === false || this.localMonitor.pendingFor(file) || !this.app.metadataCache.getFileCache(file)) {
         plan.rows.push({ path: file.path, from: file.path, kind: 'current', reason: 'indexing' });
